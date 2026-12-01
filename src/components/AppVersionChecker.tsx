@@ -74,11 +74,21 @@ export function AppVersionChecker() {
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('pageshow', handlePageShow);
     window.addEventListener('focus', checkForUpdate);
+    window.addEventListener('online', checkForUpdate);
+
+    // 3. Poll every 60s while app stays open in foreground
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        checkForUpdate();
+      }
+    }, 60_000);
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pageshow', handlePageShow);
       window.removeEventListener('focus', checkForUpdate);
+      window.removeEventListener('online', checkForUpdate);
+      window.clearInterval(intervalId);
     };
   }, [checkForUpdate]);
 
