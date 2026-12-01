@@ -363,7 +363,15 @@ export default function AppHome() {
         try {
           const extraRaw = localStorage.getItem(extraBoatsKey);
           const extraList: Boat[] = extraRaw ? JSON.parse(extraRaw) : [];
-          for (const eb of extraList) {
+          // If Supabase responded cleanly, prune stale unverified local boats (e.g. from failed QR joins)
+          const validExtras =
+            !membershipErr && !boatErr
+              ? extraList.filter((eb) => memberBoatIds.has(eb.id))
+              : extraList;
+          if (!membershipErr && !boatErr && validExtras.length !== extraList.length) {
+            localStorage.setItem(extraBoatsKey, JSON.stringify(validExtras));
+          }
+          for (const eb of validExtras) {
             if (!mergedBoats.some((b) => b.id === eb.id)) {
               mergedBoats.push(eb);
             }
@@ -457,7 +465,7 @@ export default function AppHome() {
             m.user_email ||
             (user && m.user_id === user.id ? user.email ?? undefined : undefined),
         }));
-        if (combinedOwners.length === 0 && user) {
+        if (combinedOwners.length === 0 && user && memberBoatIds.has(currentBoat.id)) {
           combinedOwners.push({
             id: user.id,
             boat_id: currentBoat.id,
