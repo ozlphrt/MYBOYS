@@ -264,39 +264,52 @@ export default function AppHome() {
       const extraBoatsKey = `myboys_extra_boats_${user.id}`;
       const activeBoatKey = `myboys_active_boat_id_${user.id}`;
 
-      // If user scanned a Co-Owner Boat QR, link them to that boat
+      // If user scanned a Co-Owner Boat QR, link them to that boat via Supabase RPC
       let targetBoatId = requestedBoatId;
       if (pendingJoin) {
         setLoadingStage({ percent: 30, label: `Joining ${pendingJoin.name} as co-owner…` });
+        let joinedInDb = false;
         try {
-          await (supabase.from('boat_members') as any).upsert(
-            {
-              boat_id: pendingJoin.id,
-              user_id: user.id,
-              role: 'owner',
-            },
-            { onConflict: 'boat_id,user_id' }
-          );
+          const { error: rpcErr } = await (supabase as any).rpc('join_boat_via_invite', {
+            target_boat_id: pendingJoin.id,
+          });
+          if (!rpcErr) {
+            joinedInDb = true;
+          } else {
+            const { error: upsertErr } = await (supabase.from('boat_members') as any).upsert(
+              {
+                boat_id: pendingJoin.id,
+                user_id: user.id,
+                role: 'owner',
+              },
+              { onConflict: 'boat_id,user_id' }
+            );
+            if (!upsertErr) {
+              joinedInDb = true;
+            }
+          }
         } catch {
-          // Fallback to local boat registration below
+          joinedInDb = false;
         }
 
         if (typeof window !== 'undefined') {
           try {
-            const extraRaw = localStorage.getItem(extraBoatsKey);
-            const extraList: Boat[] = extraRaw ? JSON.parse(extraRaw) : [];
-            if (!extraList.some((b) => b.id === pendingJoin!.id)) {
-              extraList.push({
-                id: pendingJoin.id,
-                name: pendingJoin.name,
-                fuel_capacity_liters: pendingJoin.fuelCap,
-                pumpout_interval_days: pendingJoin.pumpDays,
-                timezone: 'Europe/Istanbul',
-                created_at: new Date().toISOString(),
-              });
-              localStorage.setItem(extraBoatsKey, JSON.stringify(extraList));
+            if (joinedInDb) {
+              const extraRaw = localStorage.getItem(extraBoatsKey);
+              const extraList: Boat[] = extraRaw ? JSON.parse(extraRaw) : [];
+              if (!extraList.some((b) => b.id === pendingJoin!.id)) {
+                extraList.push({
+                  id: pendingJoin.id,
+                  name: pendingJoin.name,
+                  fuel_capacity_liters: pendingJoin.fuelCap,
+                  pumpout_interval_days: pendingJoin.pumpDays,
+                  timezone: 'Europe/Istanbul',
+                  created_at: new Date().toISOString(),
+                });
+                localStorage.setItem(extraBoatsKey, JSON.stringify(extraList));
+              }
+              localStorage.setItem(activeBoatKey, pendingJoin.id);
             }
-            localStorage.setItem(activeBoatKey, pendingJoin.id);
             localStorage.removeItem('myboys_pending_join_boat');
             const cleanUrl = new URL(window.location.href);
             cleanUrl.searchParams.delete('joinBoat');
@@ -308,8 +321,15 @@ export default function AppHome() {
             // Ignore storage errors
           }
         }
-        targetBoatId = pendingJoin.id;
-        setJoinNotice(`Joined "${pendingJoin.name}" as co-owner!`);
+
+        if (joinedInDb) {
+          targetBoatId = pendingJoin.id;
+          setJoinNotice(`Joined "${pendingJoin.name}" as co-owner!`);
+        } else {
+          setJoinNotice(
+            `Could not link "${pendingJoin.name}" yet — please ask the boat owner to run the invite SQL migration in Supabase.`
+          );
+        }
       }
 
       // 1. Fetch boats where current user is a member/co-owner
@@ -1298,25 +1318,56 @@ export default function AppHome() {
 
   const handleAddOwner = async (email: string) => {
     if (!boat) return;
-    const newOwner: BoatMember = {
-      id: crypto.randomUUID(),
-      boat_id: boat.id,
-      user_id: email,
-      role: 'owner',
-      created_at: new Date().toISOString(),
-      user_email: email,
-    };
+    const supabase = createClient();
+    let addedInDb = false;
 
-    const nextOwners = owners.some((o) => o.user_email === email)
-      ? owners
-      : [...owners, newOwner];
-    setOwners(nextOwners);
-
-    if (typeof window !== 'undefined') {
+    if (boat.id !== DEMO_BOAT_ID) {
       try {
-        localStorage.setItem(`myboys_owners_${boat.id}`, JSON.stringify(nextOwners));
+        const { data: added, error } = await (supabase as any).rpc(
+          'add_boat_member_by_email',
+          {
+            target_boat_id: boat.id,
+            member_email: email,
+          }
+        );
+        if (!error && added === true) {
+          addedInDb = true;
+          const { data: membersData } = await (supabase
+            .from('boat_members') as any)
+            .select('*')
+            .eq('boat_id', boat.id)
+            .order('created_at', { ascending: true });
+          if (membersData) {
+            setOwners(membersData);
+            return;
+          }
+        }
       } catch {
-        // Ignore storage errors
+        // Fall through to local pending owner chip
+      }
+    }
+
+    if (!addedInDb) {
+      const newOwner: BoatMember = {
+        id: crypto.randomUUID(),
+        boat_id: boat.id,
+        user_id: email,
+        role: 'owner',
+        created_at: new Date().toISOString(),
+        user_email: email,
+      };
+
+      const nextOwners = owners.some((o) => o.user_email === email)
+        ? owners
+        : [...owners, newOwner];
+      setOwners(nextOwners);
+
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(`myboys_owners_${boat.id}`, JSON.stringify(nextOwners));
+        } catch {
+          // Ignore storage errors
+        }
       }
     }
   };
