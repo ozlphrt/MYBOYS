@@ -787,7 +787,7 @@ export default function AppHome() {
       created_at: new Date().toISOString(),
       engine_hours: data.engineHours,
       fuel_left_liters: data.fuelLeft,
-      tank_status: null,
+      tank_status: 'ok',
     };
 
     const { data: saved, error } = await supabase
@@ -817,7 +817,10 @@ export default function AppHome() {
       };
       setEntries((prev) => [mockSaved, ...prev]);
     } else if (saved) {
-      setEntries((prev) => [saved, ...prev]);
+      setEntries((prev) => [
+        { ...(saved as LogEntry), author_name: formatOwnerName(userEmail) },
+        ...prev,
+      ]);
     }
 
     setLedTick((t) => t + 1);
@@ -841,7 +844,6 @@ export default function AppHome() {
       created_at: new Date().toISOString(),
       fuel_added_liters: data.litersAdded,
       fuel_left_liters: data.fuelLeftAfter,
-      author_name: formatOwnerName(userEmail),
     };
 
     const { data: saved, error } = await supabase
@@ -870,7 +872,10 @@ export default function AppHome() {
       };
       setEntries((prev) => [mockSaved, ...prev]);
     } else if (saved) {
-      setEntries((prev) => [saved, ...prev]);
+      setEntries((prev) => [
+        { ...(saved as LogEntry), author_name: formatOwnerName(userEmail) },
+        ...prev,
+      ]);
     }
 
     setLedTick((t) => t + 1);
@@ -889,7 +894,6 @@ export default function AppHome() {
       event_date: data.eventDate,
       created_at: new Date().toISOString(),
       tank_status: 'ok',
-      author_name: formatOwnerName(userEmail),
     };
 
     const { data: saved, error } = await supabase
@@ -918,7 +922,10 @@ export default function AppHome() {
       };
       setEntries((prev) => [mockSaved, ...prev]);
     } else if (saved) {
-      setEntries((prev) => [saved, ...prev]);
+      setEntries((prev) => [
+        { ...(saved as LogEntry), author_name: formatOwnerName(userEmail) },
+        ...prev,
+      ]);
     }
 
     setLedTick((t) => t + 1);
