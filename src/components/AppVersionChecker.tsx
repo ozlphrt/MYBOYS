@@ -75,19 +75,21 @@ export function AppVersionChecker() {
     window.addEventListener('pageshow', handlePageShow);
     window.addEventListener('focus', checkForUpdate);
     window.addEventListener('online', checkForUpdate);
+    window.addEventListener('app-check-update', checkForUpdate);
 
-    // 3. Poll every 60s while app stays open in foreground
+    // 3. Poll every 30s while app stays open in foreground
     const intervalId = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         checkForUpdate();
       }
-    }, 60_000);
+    }, 30_000);
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pageshow', handlePageShow);
       window.removeEventListener('focus', checkForUpdate);
       window.removeEventListener('online', checkForUpdate);
+      window.removeEventListener('app-check-update', checkForUpdate);
       window.clearInterval(intervalId);
     };
   }, [checkForUpdate]);
@@ -101,10 +103,18 @@ export function AppVersionChecker() {
       }
       if ('serviceWorker' in navigator) {
         const regs = await navigator.serviceWorker.getRegistrations();
-        await Promise.all(regs.map((r) => r.update()));
+        await Promise.all(regs.map((r) => r.unregister()));
       }
+      // Force browser HTTP cache to fetch fresh HTML from server before navigating
+      await fetch(window.location.pathname, {
+        cache: 'reload',
+        headers: {
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          Pragma: 'no-cache',
+        },
+      });
     } catch {
-      // Ignore cache API errors
+      // Ignore cache/network errors and proceed with cache-busted reload
     }
 
     const url = new URL(window.location.href);
@@ -137,7 +147,7 @@ export function AppVersionChecker() {
             New Version Available
           </h3>
           <p id="app-update-desc" className="text-xs sm:text-sm text-[var(--text-muted)] font-medium leading-relaxed">
-            A newer version of MYBOYS is ready. Refresh now to load the latest updates?
+            A newer version is ready. Refresh now to load the latest updates?
           </p>
         </div>
 

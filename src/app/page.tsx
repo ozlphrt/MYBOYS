@@ -1571,7 +1571,10 @@ export default function AppHome() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => loadBoatData()}
+                  onClick={() => {
+                    window.dispatchEvent(new Event('app-check-update'));
+                    loadBoatData();
+                  }}
                   className="w-9 h-9 rounded-xl text-[var(--text-muted)] hover:text-[var(--foreground)] hover:bg-black/10 dark:hover:bg-white/10 flex items-center justify-center transition-colors cursor-pointer"
                   aria-label="Refresh Data"
                   title="Refresh"
@@ -1738,6 +1741,10 @@ export default function AppHome() {
                       isLoading={isLoading}
                       onLogCompletion={handleLogUpcomingCompletion}
                       onCompleteTask={handleCompleteTask}
+                      onUpdateSchedule={handleUpdateSchedule}
+                      onDeleteSchedule={handleDeleteSchedule}
+                      onUpdateTask={handleUpdateTask}
+                      onDeleteTask={handleDeleteTask}
                       onNavigateToMaintenanceTab={() => setCurrentTab('maintenance')}
                     />
                   </section>

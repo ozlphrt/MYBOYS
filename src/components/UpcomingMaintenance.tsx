@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Wrench, CheckCircle2, Clock, Gauge, ArrowRight, ChevronRight, ListTodo } from 'lucide-react';
 import { BoatTask, UpcomingMaintenanceJob } from '@/lib/types';
 import { formatTurkishDate } from '@/lib/calculations';
+import { TaskDetailModal, ServiceDetailModal } from './MaintenanceDetailModals';
 
 interface UpcomingMaintenanceProps {
   jobs: UpcomingMaintenanceJob[];
@@ -12,6 +13,19 @@ interface UpcomingMaintenanceProps {
   isLoading?: boolean;
   onLogCompletion: (job: UpcomingMaintenanceJob) => void;
   onCompleteTask?: (task: BoatTask) => Promise<void> | void;
+  onUpdateSchedule?: (
+    scheduleId: string,
+    data: {
+      name: string;
+      intervalType: 'hours' | 'months';
+      intervalValue: number;
+      initialReading?: number | null;
+      initialDate?: string | null;
+    }
+  ) => Promise<void>;
+  onDeleteSchedule?: (scheduleId: string) => Promise<void>;
+  onUpdateTask?: (taskId: string, title: string) => Promise<void>;
+  onDeleteTask?: (taskId: string) => Promise<void>;
   onNavigateToMaintenanceTab: () => void;
 }
 
@@ -22,9 +36,15 @@ export function UpcomingMaintenance({
   isLoading = false,
   onLogCompletion,
   onCompleteTask,
+  onUpdateSchedule,
+  onDeleteSchedule,
+  onUpdateTask,
+  onDeleteTask,
   onNavigateToMaintenanceTab,
 }: UpcomingMaintenanceProps) {
   const [completingTaskId, setCompletingTaskId] = useState<string | null>(null);
+  const [selectedTask, setSelectedTask] = useState<BoatTask | null>(null);
+  const [selectedJob, setSelectedJob] = useState<UpcomingMaintenanceJob | null>(null);
   const hasActionItems = jobs.length > 0 || pendingTasks.length > 0;
 
   if (!hasActionItems && isLoading) {
@@ -113,10 +133,15 @@ export function UpcomingMaintenance({
           return (
             <div
               key={job.schedule.id}
-              className="helm-panel w-full rounded-2xl overflow-hidden relative group transition-colors duration-200"
+              className="helm-panel w-full rounded-2xl overflow-hidden relative group transition-colors duration-200 hover:border-amber-500/40"
             >
               <div className="p-4 sm:p-4.5 flex items-start justify-between gap-3">
-                <div className="flex-1 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setSelectedJob(job)}
+                  className="flex-1 min-w-0 text-left cursor-pointer focus:outline-none"
+                  aria-label={`View or edit service ${job.schedule.name}`}
+                >
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-mono px-2 py-0.5 rounded bg-black/20 dark:bg-white/10 text-[var(--foreground)] border border-[var(--card-border)] shrink-0 font-bold">
                       {isHours ? `${job.schedule.interval_value}h` : `${job.schedule.interval_value}mo`}
@@ -142,7 +167,7 @@ export function UpcomingMaintenance({
                       {job.statusText}
                     </span>
                   </div>
-                </div>
+                </button>
 
                 <button
                   type="button"
@@ -161,10 +186,15 @@ export function UpcomingMaintenance({
         {pendingTasks.map((task) => (
           <div
             key={task.id}
-            className="helm-panel w-full rounded-2xl overflow-hidden relative group transition-colors duration-200"
+            className="helm-panel w-full rounded-2xl overflow-hidden relative group transition-colors duration-200 hover:border-amber-500/40"
           >
             <div className="p-3.5 sm:p-4 flex items-center justify-between gap-3">
-              <div className="flex-1 min-w-0">
+              <button
+                type="button"
+                onClick={() => setSelectedTask(task)}
+                className="flex-1 min-w-0 text-left cursor-pointer focus:outline-none"
+                aria-label={`View or edit task ${task.title}`}
+              >
                 <div className="flex items-center gap-2">
                   <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-sky-100 dark:bg-sky-500/20 text-sky-800 dark:text-sky-300 border border-sky-300 dark:border-sky-500/40 shrink-0">
                     <ListTodo className="w-3 h-3" />
@@ -178,7 +208,7 @@ export function UpcomingMaintenance({
                   Added {formatTurkishDate(task.created_at.slice(0, 10))}
                   {task.created_by_name ? ` · ${task.created_by_name}` : ''}
                 </p>
-              </div>
+              </button>
 
               {onCompleteTask && (
                 <button
@@ -203,6 +233,24 @@ export function UpcomingMaintenance({
           </div>
         ))}
       </div>
+
+      {onUpdateTask && onDeleteTask && (
+        <TaskDetailModal
+          task={selectedTask}
+          onClose={() => setSelectedTask(null)}
+          onUpdateTask={onUpdateTask}
+          onDeleteTask={onDeleteTask}
+        />
+      )}
+
+      {onUpdateSchedule && onDeleteSchedule && (
+        <ServiceDetailModal
+          job={selectedJob}
+          onClose={() => setSelectedJob(null)}
+          onUpdateSchedule={onUpdateSchedule}
+          onDeleteSchedule={onDeleteSchedule}
+        />
+      )}
     </div>
   );
 }
