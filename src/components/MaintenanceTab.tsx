@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Wrench,
   Plus,
@@ -725,10 +726,12 @@ export function MaintenanceTab({
           </div>
         )}
       </section>
-      {/* Task Detail & Edit Modal */}
-      {selectedTask && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
-          <div className="helm-panel w-full max-w-md rounded-3xl p-5 space-y-4 text-[var(--foreground)]">
+      {/* Task Detail & Edit Modal (portaled outside transformed tab carousel) */}
+      {selectedTask &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
+            <div className="helm-panel w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-3xl p-5 space-y-4 text-[var(--foreground)]">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Pencil className="w-4 h-4 text-amber-500" />
@@ -794,14 +797,17 @@ export function MaintenanceTab({
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
 
-      {/* Service Schedule Detail & Edit Modal */}
-      {selectedJob && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
-          <form
-            onSubmit={async (e) => {
+      {/* Service Schedule Detail & Edit Modal (portaled outside transformed tab carousel) */}
+      {selectedJob &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
+            <form
+              onSubmit={async (e) => {
               e.preventDefault();
               setSchedEditError(null);
               const val = parseFloat(editSchedValue);
@@ -837,7 +843,7 @@ export function MaintenanceTab({
                 setIsSavingSchedEdit(false);
               }
             }}
-            className="helm-panel w-full max-w-md rounded-3xl p-5 space-y-4 text-[var(--foreground)]"
+            className="helm-panel w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-3xl p-5 space-y-4 text-[var(--foreground)]"
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -966,8 +972,9 @@ export function MaintenanceTab({
               </button>
             </div>
           </form>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </div>
   );
 }
