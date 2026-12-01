@@ -57,12 +57,6 @@ export default function LoginPage() {
     if (typeof window !== 'undefined') {
       localStorage.setItem('MYBOYS_LAST_EMAIL', cleanEmail);
     }
-    try {
-      const supabase = createClient();
-      await supabase.rpc('claim_or_create_initial_boat');
-    } catch (err) {
-      console.warn('Boat claim check:', err);
-    }
     const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? (process.env.NODE_ENV === 'production' ? '/MYBOYS' : '');
     window.location.href = `${basePath}/`;
   };

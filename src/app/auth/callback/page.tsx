@@ -17,11 +17,6 @@ export default function AuthCallbackPage() {
         if (typeof window !== 'undefined' && window.location.hash.includes('access_token')) {
           const { data, error } = await supabase.auth.getSession();
           if (data?.session && !error) {
-            try {
-              await supabase.rpc('claim_or_create_initial_boat');
-            } catch (e) {
-              console.warn('Boat claim warning:', e);
-            }
             window.location.replace(`${basePath}/`);
             return;
           }
@@ -35,11 +30,6 @@ export default function AuthCallbackPage() {
           try {
             const { data, error } = await supabase.auth.exchangeCodeForSession(code);
             if (data?.session && !error) {
-              try {
-                await supabase.rpc('claim_or_create_initial_boat');
-              } catch (e) {
-                console.warn('Boat claim warning:', e);
-              }
               window.location.replace(`${basePath}/`);
               return;
             }
@@ -51,11 +41,6 @@ export default function AuthCallbackPage() {
         // 3. Check if session was already picked up by Supabase client
         const { data: sessionData } = await supabase.auth.getSession();
         if (sessionData?.session) {
-          try {
-            await supabase.rpc('claim_or_create_initial_boat');
-          } catch (e) {
-            console.warn('Boat claim warning:', e);
-          }
           window.location.replace(`${basePath}/`);
           return;
         }
@@ -64,11 +49,6 @@ export default function AuthCallbackPage() {
         const { data: authListener } = supabase.auth.onAuthStateChange(
           async (event, currentSession) => {
             if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && currentSession) {
-              try {
-                await supabase.rpc('claim_or_create_initial_boat');
-              } catch (e) {
-                console.warn('Boat claim warning:', e);
-              }
               window.location.replace(`${basePath}/`);
             }
           }
