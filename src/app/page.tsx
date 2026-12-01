@@ -431,7 +431,12 @@ export default function AppHome() {
             ? localStorage.getItem(`myboys_owners_${currentBoat.id}`)
             : null;
         const localOwners: BoatMember[] = localOwnersRaw ? JSON.parse(localOwnersRaw) : [];
-        const combinedOwners: BoatMember[] = [...(membersData ?? [])];
+        const combinedOwners: BoatMember[] = (membersData ?? []).map((m: BoatMember) => ({
+          ...m,
+          user_email:
+            m.user_email ||
+            (user && m.user_id === user.id ? user.email ?? undefined : undefined),
+        }));
         if (combinedOwners.length === 0 && user) {
           combinedOwners.push({
             id: user.id,
@@ -479,6 +484,25 @@ export default function AppHome() {
       }
 
       setEntries(logData ?? []);
+
+      // Enrich owner chips with author names/emails from log entries when user_email is not in boat_members
+      if (logData && logData.length > 0) {
+        const authorByUserId = new Map<string, string>();
+        for (const entry of logData as LogEntry[]) {
+          if (entry.created_by && entry.author_name && !authorByUserId.has(entry.created_by)) {
+            authorByUserId.set(entry.created_by, entry.author_name);
+          }
+        }
+        if (authorByUserId.size > 0) {
+          setOwners((prev) =>
+            prev.map((o) =>
+              o.user_email
+                ? o
+                : { ...o, user_email: authorByUserId.get(o.user_id) }
+            )
+          );
+        }
+      }
 
       // 4. Fetch one-off tasks (Supabase boat_tasks with localStorage fallback)
       const localTasksKey = `myboys_tasks_${currentBoat.id}`;
