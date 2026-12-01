@@ -16,6 +16,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { Boat, BoatMember } from '@/lib/types';
+import { DEMO_BOAT_ID } from '@/lib/demoBoat';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -23,6 +24,7 @@ interface SettingsModalProps {
   boats: Boat[];
   activeBoat: Boat | null;
   owners: BoatMember[];
+  currentUserId: string | null;
   currentUserEmail: string | null;
   onSelectBoat: (boatId: string) => void;
   onCreateBoat: (data: {
@@ -32,6 +34,7 @@ interface SettingsModalProps {
     oilChangeHours: number;
   }) => Promise<void>;
   onAddOwner: (email: string) => Promise<void>;
+  onRemoveOwner: (member: BoatMember) => Promise<void>;
 }
 
 const basePath =
@@ -44,10 +47,12 @@ export function SettingsModal({
   boats,
   activeBoat,
   owners,
+  currentUserId,
   currentUserEmail,
   onSelectBoat,
   onCreateBoat,
   onAddOwner,
+  onRemoveOwner,
 }: SettingsModalProps) {
   const [showAddBoat, setShowAddBoat] = useState(false);
   const [boatName, setBoatName] = useState('');
@@ -59,6 +64,7 @@ export function SettingsModal({
 
   const [ownerEmail, setOwnerEmail] = useState('');
   const [isAddingOwner, setIsAddingOwner] = useState(false);
+  const [removingOwnerId, setRemovingOwnerId] = useState<string | null>(null);
   const [ownerFeedback, setOwnerFeedback] = useState<string | null>(null);
 
   const [qrMode, setQrMode] = useState<'app' | 'boat'>('app');
@@ -362,15 +368,62 @@ export function SettingsModal({
               <div className="helm-panel rounded-2xl p-3.5 space-y-3">
                 <div className="flex flex-wrap gap-1.5">
                   {owners.length > 0 ? (
-                    owners.map((m) => (
-                      <span
-                        key={m.id}
-                        className="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-lg bg-[var(--subcard-bg)] border border-[var(--subcard-border)] text-[var(--foreground)]"
-                      >
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                        {m.user_email || m.user_id.slice(0, 8)}
-                      </span>
-                    ))
+                    (() => {
+                      const creator = activeBoat.id !== DEMO_BOAT_ID ? owners[0] : null;
+                      const isCreator = Boolean(
+                        creator &&
+                          ((currentUserId && creator.user_id === currentUserId) ||
+                            (currentUserEmail && creator.user_email === currentUserEmail))
+                      );
+                      return owners.map((m) => {
+                        const isThisCreator = creator?.id === m.id;
+                        const canDelete =
+                          isCreator &&
+                          !isThisCreator &&
+                          (!currentUserId || m.user_id !== currentUserId);
+                        return (
+                          <span
+                            key={m.id}
+                            className="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-lg bg-[var(--subcard-bg)] border border-[var(--subcard-border)] text-[var(--foreground)]"
+                          >
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                            <span>{m.user_email || m.user_id.slice(0, 8)}</span>
+                            {isThisCreator && (
+                              <span className="text-[10px] font-black uppercase tracking-wider text-amber-500">
+                                Creator
+                              </span>
+                            )}
+                            {canDelete && (
+                              <button
+                                type="button"
+                                disabled={removingOwnerId === m.id}
+                                onClick={async () => {
+                                  setOwnerFeedback(null);
+                                  setRemovingOwnerId(m.id);
+                                  try {
+                                    await onRemoveOwner(m);
+                                    setOwnerFeedback(
+                                      `Removed ${m.user_email || m.user_id.slice(0, 8)}.`
+                                    );
+                                  } catch (err: unknown) {
+                                    setOwnerFeedback(
+                                      err instanceof Error ? err.message : 'Could not remove co-owner.'
+                                    );
+                                  } finally {
+                                    setRemovingOwnerId(null);
+                                  }
+                                }}
+                                className="ml-0.5 w-4 h-4 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-rose-400 hover:bg-rose-500/15 transition-colors cursor-pointer disabled:opacity-40"
+                                aria-label={`Remove co-owner ${m.user_email || m.user_id}`}
+                                title="Remove co-owner"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            )}
+                          </span>
+                        );
+                      });
+                    })()
                   ) : (
                     <span className="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-lg bg-[var(--subcard-bg)] border border-[var(--subcard-border)] text-[var(--foreground)]">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />

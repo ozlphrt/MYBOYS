@@ -424,7 +424,8 @@ export default function AppHome() {
         const { data: membersData } = await (supabase
           .from('boat_members') as any)
           .select('*')
-          .eq('boat_id', currentBoat.id);
+          .eq('boat_id', currentBoat.id)
+          .order('created_at', { ascending: true });
         const localOwnersRaw =
           typeof window !== 'undefined'
             ? localStorage.getItem(`myboys_owners_${currentBoat.id}`)
@@ -1223,6 +1224,46 @@ export default function AppHome() {
     }
   };
 
+  const handleRemoveOwner = async (member: BoatMember) => {
+    if (!boat || boat.id === DEMO_BOAT_ID) return;
+    const creator = owners[0];
+    const isCreator = Boolean(
+      creator &&
+        ((userId && creator.user_id === userId) ||
+          (userEmail && creator.user_email === userEmail))
+    );
+    if (!isCreator) {
+      throw new Error('Only the vessel creator can remove co-owners.');
+    }
+    if (member.id === creator.id || (userId && member.user_id === userId)) {
+      throw new Error('The vessel creator cannot be removed.');
+    }
+
+    const supabase = createClient();
+    try {
+      const { error } = await (supabase.from('boat_members') as any)
+        .delete()
+        .eq('boat_id', boat.id)
+        .eq('user_id', member.user_id);
+      if (error) {
+        console.warn('Could not delete boat member from Supabase:', error.message);
+      }
+    } catch {
+      // Ignore if member was local-only
+    }
+
+    const nextOwners = owners.filter((o) => o.id !== member.id);
+    setOwners(nextOwners);
+
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(`myboys_owners_${boat.id}`, JSON.stringify(nextOwners));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  };
+
   // Sign out handler
   const handleSignOut = async () => {
     const supabase = createClient();
@@ -1689,10 +1730,12 @@ export default function AppHome() {
                   boats={boats}
                   activeBoat={boat}
                   owners={owners}
+                  currentUserId={userId}
                   currentUserEmail={userEmail}
                   onSelectBoat={handleSelectBoat}
                   onCreateBoat={handleCreateBoat}
                   onAddOwner={handleAddOwner}
+                  onRemoveOwner={handleRemoveOwner}
                 />
 
                 <DebugThemePanel theme={theme} />
