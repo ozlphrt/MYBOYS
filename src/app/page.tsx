@@ -379,7 +379,7 @@ export default function AppHome() {
         let demoData: DemoBoatDataset | null = null;
         if (typeof window !== 'undefined') {
           try {
-            const cachedDemo = localStorage.getItem('myboys_demoboat_v1');
+            const cachedDemo = localStorage.getItem('myboys_demoboat_v2');
             if (cachedDemo) demoData = JSON.parse(cachedDemo);
           } catch {
             // Regenerate if invalid
@@ -389,7 +389,7 @@ export default function AppHome() {
           demoData = generateDemoBoatDataset(getTodayTurkey());
           if (typeof window !== 'undefined') {
             try {
-              localStorage.setItem('myboys_demoboat_v1', JSON.stringify(demoData));
+              localStorage.setItem('myboys_demoboat_v2', JSON.stringify(demoData));
             } catch {
               // Ignore storage quota errors
             }
@@ -578,7 +578,7 @@ export default function AppHome() {
     if (boat?.id === DEMO_BOAT_ID && !isLoading && typeof window !== 'undefined') {
       try {
         localStorage.setItem(
-          'myboys_demoboat_v1',
+          'myboys_demoboat_v2',
           JSON.stringify({ schedules, entries, tasks })
         );
       } catch {
