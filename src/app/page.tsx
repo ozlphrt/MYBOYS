@@ -61,6 +61,7 @@ export default function AppHome() {
     label: 'Connecting to vessel server…',
   });
   const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [userId, setUserId] = useState<string | null>(null);
 
   // Modals
   const [isCheckInOpen, setIsCheckInOpen] = useState(false);
@@ -254,10 +255,14 @@ export default function AppHome() {
 
       if (user) {
         setUserEmail(user.email ?? 'Co-owner');
+        setUserId(user.id);
       } else {
         window.location.href = `${basePath}/login`;
         return;
       }
+
+      const extraBoatsKey = `myboys_extra_boats_${user.id}`;
+      const activeBoatKey = `myboys_active_boat_id_${user.id}`;
 
       // If user scanned a Co-Owner Boat QR, link them to that boat
       let targetBoatId = requestedBoatId;
@@ -278,7 +283,7 @@ export default function AppHome() {
 
         if (typeof window !== 'undefined') {
           try {
-            const extraRaw = localStorage.getItem('myboys_extra_boats');
+            const extraRaw = localStorage.getItem(extraBoatsKey);
             const extraList: Boat[] = extraRaw ? JSON.parse(extraRaw) : [];
             if (!extraList.some((b) => b.id === pendingJoin!.id)) {
               extraList.push({
@@ -289,9 +294,9 @@ export default function AppHome() {
                 timezone: 'Europe/Istanbul',
                 created_at: new Date().toISOString(),
               });
-              localStorage.setItem('myboys_extra_boats', JSON.stringify(extraList));
+              localStorage.setItem(extraBoatsKey, JSON.stringify(extraList));
             }
-            localStorage.setItem('myboys_active_boat_id', pendingJoin.id);
+            localStorage.setItem(activeBoatKey, pendingJoin.id);
             localStorage.removeItem('myboys_pending_join_boat');
             const cleanUrl = new URL(window.location.href);
             cleanUrl.searchParams.delete('joinBoat');
@@ -307,8 +312,21 @@ export default function AppHome() {
         setJoinNotice(`Joined "${pendingJoin.name}" as co-owner!`);
       }
 
-      // 1. Fetch all accessible boats
+      // 1. Fetch boats where current user is a member/co-owner
       setLoadingStage({ percent: 42, label: 'Loading vessel profiles…' });
+      const { data: membershipsData, error: membershipErr } = await (supabase
+        .from('boat_members') as any)
+        .select('boat_id')
+        .eq('user_id', user.id);
+
+      if (membershipErr) {
+        console.warn('Could not fetch boat memberships from Supabase:', membershipErr.message);
+      }
+
+      const memberBoatIds = new Set<string>(
+        (membershipsData ?? []).map((m: { boat_id: string }) => m.boat_id)
+      );
+
       const { data: boatsData, error: boatErr } = await supabase
         .from('boats')
         .select('*')
@@ -318,10 +336,12 @@ export default function AppHome() {
         console.warn('Could not fetch boats from Supabase:', boatErr.message);
       }
 
-      const mergedBoats: Boat[] = [...(boatsData ?? [])];
+      const mergedBoats: Boat[] = (boatsData ?? []).filter((b: Boat) =>
+        memberBoatIds.has(b.id)
+      );
       if (typeof window !== 'undefined') {
         try {
-          const extraRaw = localStorage.getItem('myboys_extra_boats');
+          const extraRaw = localStorage.getItem(extraBoatsKey);
           const extraList: Boat[] = extraRaw ? JSON.parse(extraRaw) : [];
           for (const eb of extraList) {
             if (!mergedBoats.some((b) => b.id === eb.id)) {
@@ -343,13 +363,13 @@ export default function AppHome() {
       const userOwnedBoats = mergedBoats.filter((b) => b.id !== DEMO_BOAT_ID);
       const savedActiveId =
         targetBoatId ||
-        (typeof window !== 'undefined' ? localStorage.getItem('myboys_active_boat_id') : null);
+        (typeof window !== 'undefined' ? localStorage.getItem(activeBoatKey) : null);
       const currentBoat =
         mergedBoats.find((b) => b.id === savedActiveId) ??
         (userOwnedBoats.length > 0 ? userOwnedBoats[0] : DEMO_BOAT);
 
       if (typeof window !== 'undefined') {
-        localStorage.setItem('myboys_active_boat_id', currentBoat.id);
+        localStorage.setItem(activeBoatKey, currentBoat.id);
       }
       setBoat(currentBoat);
 
@@ -1098,8 +1118,8 @@ export default function AppHome() {
 
   // BOAT & OWNER MANAGEMENT HANDLERS
   const handleSelectBoat = async (boatId: string) => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('myboys_active_boat_id', boatId);
+    if (typeof window !== 'undefined' && userId) {
+      localStorage.setItem(`myboys_active_boat_id_${userId}`, boatId);
     }
     await loadBoatData(boatId);
   };
@@ -1159,15 +1179,17 @@ export default function AppHome() {
       // Ignore if schedules table insert fails
     }
 
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && user) {
       try {
-        const extraRaw = localStorage.getItem('myboys_extra_boats');
+        const extraKey = `myboys_extra_boats_${user.id}`;
+        const activeKey = `myboys_active_boat_id_${user.id}`;
+        const extraRaw = localStorage.getItem(extraKey);
         const extraList: Boat[] = extraRaw ? JSON.parse(extraRaw) : [];
         if (!extraList.some((b) => b.id === finalBoat.id)) {
           extraList.push(finalBoat);
-          localStorage.setItem('myboys_extra_boats', JSON.stringify(extraList));
+          localStorage.setItem(extraKey, JSON.stringify(extraList));
         }
-        localStorage.setItem('myboys_active_boat_id', finalBoat.id);
+        localStorage.setItem(activeKey, finalBoat.id);
       } catch {
         // Ignore storage errors
       }
