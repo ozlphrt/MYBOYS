@@ -1041,6 +1041,56 @@ export default function AppHome() {
     }
   };
 
+  const handleUpdateSchedule = async (
+    scheduleId: string,
+    data: {
+      name: string;
+      intervalType: 'hours' | 'months';
+      intervalValue: number;
+      initialReading?: number | null;
+      initialDate?: string | null;
+    }
+  ) => {
+    const patch = {
+      name: data.name,
+      interval_type: data.intervalType,
+      interval_value: data.intervalValue,
+      initial_reading: data.initialReading ?? null,
+      initial_date: data.initialDate ?? null,
+    };
+
+    setSchedules((prev) =>
+      prev.map((s) => (s.id === scheduleId ? { ...s, ...patch } : s))
+    );
+
+    try {
+      const supabase = createClient();
+      const { error } = await (supabase.from('maintenance_schedules') as any)
+        .update(patch)
+        .eq('id', scheduleId);
+      if (error) {
+        console.warn('Supabase update schedule warning:', error.message);
+      }
+    } catch {
+      // Local state already updated
+    }
+  };
+
+  const handleDeleteSchedule = async (scheduleId: string) => {
+    setSchedules((prev) => prev.filter((s) => s.id !== scheduleId));
+    try {
+      const supabase = createClient();
+      const { error } = await (supabase.from('maintenance_schedules') as any)
+        .delete()
+        .eq('id', scheduleId);
+      if (error) {
+        console.warn('Supabase delete schedule warning:', error.message);
+      }
+    } catch {
+      // Local state already updated
+    }
+  };
+
   // TASK HANDLERS
   const saveTasksLocally = (boatId: string, nextTasks: BoatTask[]) => {
     if (typeof window !== 'undefined') {
@@ -1120,6 +1170,29 @@ export default function AppHome() {
       jobName: task.title,
       workItems: [],
     });
+  };
+
+  const handleUpdateTask = async (taskId: string, title: string) => {
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    const boatId = boat?.id || '00000000-0000-0000-0000-000000000001';
+    const next = tasks.map((t) => (t.id === taskId ? { ...t, title: trimmed } : t));
+    setTasks(next);
+    saveTasksLocally(boatId, next);
+
+    if (
+      typeof window === 'undefined' ||
+      localStorage.getItem('myboys_boat_tasks_unavailable') !== '1'
+    ) {
+      try {
+        const supabase = createClient();
+        await (supabase.from('boat_tasks') as any)
+          .update({ title: trimmed })
+          .eq('id', taskId);
+      } catch {
+        // Local fallback already saved
+      }
+    }
   };
 
   const handleDeleteTask = async (taskId: string) => {
@@ -1682,7 +1755,10 @@ export default function AppHome() {
                     currentEngineHours={currentEngineHours}
                     onOpenUpdateWithJob={handleLogUpcomingCompletion}
                     onCreateSchedule={handleCreateSchedule}
+                    onUpdateSchedule={handleUpdateSchedule}
+                    onDeleteSchedule={handleDeleteSchedule}
                     onCreateTask={handleCreateTask}
+                    onUpdateTask={handleUpdateTask}
                     onCompleteTask={handleCompleteTask}
                     onDeleteTask={handleDeleteTask}
                     onViewReceipt={(path) => setViewingReceiptPath(path)}
