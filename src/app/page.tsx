@@ -1551,44 +1551,9 @@ export default function AppHome() {
                   onClick={() => setIsSettingsOpen(true)}
                   className="w-9 h-9 rounded-xl text-[var(--text-muted)] hover:text-amber-400 hover:bg-black/10 dark:hover:bg-white/10 flex items-center justify-center transition-colors cursor-pointer"
                   aria-label="Vessels and Sharing Settings"
-                  title="Vessels & Sharing"
+                  title="Settings"
                 >
                   <Settings className="w-5 h-5" />
-                </button>
-                {/* Day / Night Theme Toggle */}
-                <button
-                  type="button"
-                  onClick={toggleTheme}
-                  className="w-9 h-9 rounded-xl text-[var(--text-muted)] hover:text-amber-400 hover:bg-black/10 dark:hover:bg-white/10 flex items-center justify-center transition-colors cursor-pointer"
-                  aria-label={theme === 'dark' ? 'Switch to Day Mode (Light)' : 'Switch to Night Mode (Dark)'}
-                  title={theme === 'dark' ? 'Day Mode' : 'Night Mode'}
-                >
-                  {theme === 'dark' ? (
-                    <Sun className="w-5 h-5 text-amber-400" />
-                  ) : (
-                    <Moon className="w-5 h-5 text-indigo-400" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    window.dispatchEvent(new Event('app-check-update'));
-                    loadBoatData();
-                  }}
-                  className="w-9 h-9 rounded-xl text-[var(--text-muted)] hover:text-[var(--foreground)] hover:bg-black/10 dark:hover:bg-white/10 flex items-center justify-center transition-colors cursor-pointer"
-                  aria-label="Refresh Data"
-                  title="Refresh"
-                >
-                  <RefreshCw className={`w-5 h-5 ${isLoading ? 'animate-spin text-amber-400' : ''}`} />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  className="w-9 h-9 rounded-xl text-[var(--text-muted)] hover:text-rose-400 hover:bg-black/10 dark:hover:bg-white/10 flex items-center justify-center transition-colors cursor-pointer"
-                  aria-label="Sign Out"
-                  title="Sign Out"
-                >
-                  <LogOut className="w-5 h-5" />
                 </button>
               </div>
             </div>
@@ -1843,6 +1808,9 @@ export default function AppHome() {
                   onCreateBoat={handleCreateBoat}
                   onAddOwner={handleAddOwner}
                   onRemoveOwner={handleRemoveOwner}
+                  theme={theme}
+                  onToggleTheme={toggleTheme}
+                  onSignOut={handleSignOut}
                 />
 
                 <DebugThemePanel theme={theme} />

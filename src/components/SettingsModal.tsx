@@ -14,6 +14,9 @@ import {
   CheckCircle2,
   UserPlus,
   AlertCircle,
+  Sun,
+  Moon,
+  LogOut,
 } from 'lucide-react';
 import { Boat, BoatMember } from '@/lib/types';
 import { DEMO_BOAT_ID } from '@/lib/demoBoat';
@@ -35,6 +38,9 @@ interface SettingsModalProps {
   }) => Promise<void>;
   onAddOwner: (email: string) => Promise<void>;
   onRemoveOwner: (member: BoatMember) => Promise<void>;
+  theme: 'dark' | 'light';
+  onToggleTheme: () => void;
+  onSignOut: () => void;
 }
 
 const basePath =
@@ -53,6 +59,9 @@ export function SettingsModal({
   onCreateBoat,
   onAddOwner,
   onRemoveOwner,
+  theme,
+  onToggleTheme,
+  onSignOut,
 }: SettingsModalProps) {
   const [showAddBoat, setShowAddBoat] = useState(false);
   const [boatName, setBoatName] = useState('');
@@ -530,6 +539,42 @@ export function SettingsModal({
                   <span>{copiedUrl ? 'Link Copied!' : 'Copy Share Link'}</span>
                 </button>
               </div>
+            </div>
+          </section>
+
+          {/* 4. APPEARANCE & ACCOUNT */}
+          <section className="space-y-3">
+            <h3 className="text-xs font-black uppercase tracking-widest text-amber-500">
+              Appearance & Account
+            </h3>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                className="helm-panel rounded-2xl p-3.5 flex items-center justify-center gap-2 text-xs sm:text-sm font-black text-[var(--foreground)] hover:border-amber-500/50 transition-colors cursor-pointer"
+              >
+                {theme === 'dark' ? (
+                  <>
+                    <Sun className="w-4 h-4 text-amber-400" />
+                    <span>Day Mode</span>
+                  </>
+                ) : (
+                  <>
+                    <Moon className="w-4 h-4 text-indigo-400" />
+                    <span>Night Mode</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="helm-panel rounded-2xl p-3.5 flex items-center justify-center gap-2 text-xs sm:text-sm font-black text-rose-400 hover:border-rose-500/50 hover:bg-rose-500/10 transition-colors cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Sign Out</span>
+              </button>
             </div>
           </section>
         </div>
