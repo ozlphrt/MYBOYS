@@ -22,8 +22,26 @@ export default function AuthCallbackPage() {
           }
         }
 
-        // 2. Check if code in query parameters (PKCE code exchange)
+        // 2. Check if token_hash + type in query parameters (Magic Link / Email OTP)
         const params = new URLSearchParams(window.location.search);
+        const tokenHash = params.get('token_hash');
+        const type = params.get('type');
+        if (tokenHash && type) {
+          try {
+            const { data, error } = await supabase.auth.verifyOtp({
+              token_hash: tokenHash,
+              type: type as 'email' | 'magiclink' | 'signup' | 'recovery',
+            });
+            if (data?.session && !error) {
+              window.location.replace(`${basePath}/`);
+              return;
+            }
+          } catch (otpErr: unknown) {
+            console.warn('OTP token_hash verification warning:', otpErr);
+          }
+        }
+
+        // 3. Check if code in query parameters (PKCE code exchange)
         const code = params.get('code');
 
         if (code) {
@@ -97,7 +115,7 @@ export default function AuthCallbackPage() {
         </div>
       ) : (
         <div className="text-center space-y-1">
-          <p className="text-base font-bold text-white">Opening MYBOYS boat log...</p>
+          <p className="text-base font-bold text-white">Opening Boat Log...</p>
           <p className="text-xs text-slate-400">Verifying session</p>
         </div>
       )}

@@ -5,29 +5,33 @@ import { createClient, getSupabaseCredentials } from '@/lib/supabase/client';
 import { GullukChartBackground } from '@/components/GullukChartBackground';
 import {
   Mail,
-  Lock,
-  Eye,
-  EyeOff,
   CheckCircle2,
   AlertCircle,
   ArrowRight,
   Sun,
   Moon,
   KeyRound,
+  ShieldCheck,
+  RefreshCw,
 } from 'lucide-react';
 
-type AuthMode = 'signin' | 'signup' | 'totp';
+type AuthStep = 'email' | 'verify';
+
+const basePath =
+  process.env.NEXT_PUBLIC_BASE_PATH ??
+  (process.env.NODE_ENV === 'production' ? '/MYBOYS' : '');
 
 export default function LoginPage() {
-  const [mode, setMode] = useState<AuthMode>('signin');
+  const [step, setStep] = useState<AuthStep>('email');
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [totpCode, setTotpCode] = useState('');
-  const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
+  const [otpCode, setOtpCode] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
 
   const [isLoading, setIsLoading] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
+  const [statusMessage, setStatusMessage] = useState<{
+    type: 'success' | 'info' | 'error';
+    text: string;
+  } | null>(null);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
 
   useEffect(() => {
@@ -44,6 +48,12 @@ export default function LoginPage() {
     }
   }, []);
 
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setTimeout(() => setResendCooldown((c) => c - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendCooldown]);
+
   const toggleTheme = () => {
     const next = theme === 'dark' ? 'light' : 'dark';
     setTheme(next);
@@ -53,154 +63,86 @@ export default function LoginPage() {
     }
   };
 
-  const handleSuccessRedirect = async (cleanEmail: string) => {
+  const handleSuccessRedirect = (cleanEmail: string) => {
     if (typeof window !== 'undefined') {
       localStorage.setItem('MYBOYS_LAST_EMAIL', cleanEmail);
     }
-    const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? (process.env.NODE_ENV === 'production' ? '/MYBOYS' : '');
     window.location.href = `${basePath}/`;
   };
 
-  const handleSignIn = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setStatusMessage(null);
-
-    const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      setStatusMessage({ type: 'error', text: 'Please enter a valid email address.' });
-      return;
-    }
-    if (!password) {
-      setStatusMessage({ type: 'error', text: 'Please enter your password.' });
-      return;
-    }
-
+  const sendOtpEmail = async (cleanEmail: string) => {
     const creds = getSupabaseCredentials();
     if (!creds.isConfigured) {
-      setStatusMessage({ type: 'error', text: 'Supabase configuration is missing from environment.' });
-      return;
+      setStatusMessage({
+        type: 'error',
+        text: 'Supabase configuration is missing from environment.',
+      });
+      return false;
     }
 
     setIsLoading(true);
+    setStatusMessage(null);
 
     try {
       const supabase = createClient();
+      const redirectUrl =
+        typeof window !== 'undefined'
+          ? `${window.location.origin}${basePath}/auth/callback`
+          : undefined;
 
-      const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
+      const { error } = await supabase.auth.signInWithOtp({
         email: cleanEmail,
-        password: password,
+        options: {
+          emailRedirectTo: redirectUrl,
+          shouldCreateUser: true,
+        },
       });
 
-      if (!signInError && signInData?.session) {
-        // Check for MFA (Google Authenticator)
-        const { data: mfaData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-        if (mfaData && mfaData.nextLevel === 'aal2' && mfaData.currentLevel !== 'aal2') {
-          const factors = await supabase.auth.mfa.listFactors();
-          const totpFactor = factors.data?.totp.find((f) => f.status === 'verified');
-          if (totpFactor) {
-            setMfaFactorId(totpFactor.id);
-            setMode('totp');
-            setIsLoading(false);
-            setStatusMessage({
-              type: 'info',
-              text: 'Enter the 6-digit code from Google Authenticator.',
-            });
-            return;
-          }
-        }
-
-        await handleSuccessRedirect(cleanEmail);
-        return;
+      if (error) {
+        setStatusMessage({ type: 'error', text: error.message });
+        return false;
       }
 
-      if (signInError) {
-        if (signInError.message.toLowerCase().includes('email not confirmed')) {
-          setStatusMessage({
-            type: 'error',
-            text: 'Email not confirmed yet. Disable "Confirm email" in Supabase Authentication settings for instant login.',
-          });
-        } else {
-          setStatusMessage({
-            type: 'error',
-            text: 'Invalid email or password. If you haven’t set a password yet, please use Create Account.',
-          });
-        }
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('MYBOYS_LAST_EMAIL', cleanEmail);
       }
+
+      setStep('verify');
+      setResendCooldown(30);
+      setStatusMessage({
+        type: 'success',
+        text: `Sign-in email sent to ${cleanEmail}. Click the link in your inbox or enter the verification code below.`,
+      });
+      return true;
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'An unexpected error occurred';
+      const msg = err instanceof Error ? err.message : 'Could not send sign-in email.';
       setStatusMessage({ type: 'error', text: msg });
+      return false;
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleSignUp = async (e: React.FormEvent) => {
+  const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    setStatusMessage(null);
-
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail || !cleanEmail.includes('@')) {
       setStatusMessage({ type: 'error', text: 'Please enter a valid email address.' });
       return;
     }
-    if (!password || password.length < 6) {
-      setStatusMessage({ type: 'error', text: 'Password must be at least 6 characters.' });
-      return;
-    }
-
-    const creds = getSupabaseCredentials();
-    if (!creds.isConfigured) {
-      setStatusMessage({ type: 'error', text: 'Supabase configuration is missing from environment.' });
-      return;
-    }
-
-    setIsLoading(true);
-
-    try {
-      const supabase = createClient();
-      const { data, error } = await supabase.auth.signUp({
-        email: cleanEmail,
-        password: password,
-      });
-
-      if (error) {
-        if (
-          error.message.toLowerCase().includes('user already registered') ||
-          (error as { code?: string }).code === 'user_already_exists'
-        ) {
-          setStatusMessage({
-            type: 'error',
-            text: 'This email is already registered. Please use Sign In.',
-          });
-          setMode('signin');
-        } else {
-          setStatusMessage({ type: 'error', text: error.message });
-        }
-        setIsLoading(false);
-        return;
-      }
-
-      if (data.session) {
-        await handleSuccessRedirect(cleanEmail);
-        return;
-      }
-
-      setStatusMessage({
-        type: 'success',
-        text: 'Account created! Please check your email or disable "Confirm email" in Supabase for instant access.',
-      });
-      setIsLoading(false);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'An error occurred during account creation';
-      setStatusMessage({ type: 'error', text: msg });
-      setIsLoading(false);
-    }
+    await sendOtpEmail(cleanEmail);
   };
 
-  const handleVerifyTotp = async (e: React.FormEvent) => {
+  const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!totpCode.trim() || !mfaFactorId) {
-      setStatusMessage({ type: 'error', text: 'Please enter the 6-digit code.' });
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanCode = otpCode.trim();
+
+    if (cleanCode.length < 6) {
+      setStatusMessage({
+        type: 'error',
+        text: 'Please enter the verification code from your email.',
+      });
       return;
     }
 
@@ -209,23 +151,47 @@ export default function LoginPage() {
 
     try {
       const supabase = createClient();
-      const challenge = await supabase.auth.mfa.challenge({ factorId: mfaFactorId });
-      if (challenge.error) throw challenge.error;
 
-      const verify = await supabase.auth.mfa.verify({
-        factorId: mfaFactorId,
-        challengeId: challenge.data.id,
-        code: totpCode.trim(),
+      // Try standard 'email' OTP type first, then fallback to 'magiclink' / 'signup'
+      let verifyRes = await supabase.auth.verifyOtp({
+        email: cleanEmail,
+        token: cleanCode,
+        type: 'email',
       });
 
-      if (verify.error) throw verify.error;
+      if (verifyRes.error) {
+        verifyRes = await supabase.auth.verifyOtp({
+          email: cleanEmail,
+          token: cleanCode,
+          type: 'magiclink',
+        });
+      }
 
-      await handleSuccessRedirect(email.trim().toLowerCase());
+      if (verifyRes.error) {
+        verifyRes = await supabase.auth.verifyOtp({
+          email: cleanEmail,
+          token: cleanCode,
+          type: 'signup',
+        });
+      }
+
+      if (verifyRes.error || !verifyRes.data?.session) {
+        setStatusMessage({
+          type: 'error',
+          text:
+            verifyRes.error?.message ||
+            'Invalid or expired code. Please check your email or request a new code.',
+        });
+        return;
+      }
+
+      handleSuccessRedirect(cleanEmail);
     } catch (err: unknown) {
       setStatusMessage({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Invalid code from Google Authenticator.',
+        text: err instanceof Error ? err.message : 'Verification failed.',
       });
+    } finally {
       setIsLoading(false);
     }
   };
@@ -233,6 +199,7 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen flex flex-col justify-between text-[var(--foreground)] px-4 py-8 relative overflow-x-hidden transition-colors duration-200">
       <GullukChartBackground />
+
       {/* Header */}
       <header className="w-full max-w-md mx-auto pt-2 flex items-center justify-between z-10">
         <div className="flex items-center space-x-3">
@@ -265,65 +232,21 @@ export default function LoginPage() {
       {/* Main Card */}
       <main className="w-full max-w-md mx-auto my-auto z-10 py-4">
         <div className="helm-panel rounded-3xl p-6 sm:p-7 relative text-[var(--foreground)]">
-          {/* Tabs */}
-          {mode !== 'totp' ? (
-            <div className="grid grid-cols-2 gap-1.5 p-1 bg-black/10 dark:bg-white/5 rounded-2xl border border-[var(--card-border)] mb-6">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('signin');
-                  setStatusMessage(null);
-                }}
-                className={`py-2.5 px-3 rounded-xl text-sm font-bold transition-all cursor-pointer ${
-                  mode === 'signin'
-                    ? 'helm-btn-gold text-[#05080e] font-black'
-                    : 'text-[var(--text-muted)] hover:text-[var(--foreground)]'
-                }`}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('signup');
-                  setStatusMessage(null);
-                }}
-                className={`py-2.5 px-3 rounded-xl text-sm font-bold transition-all cursor-pointer ${
-                  mode === 'signup'
-                    ? 'helm-btn-gold text-[#05080e] font-black'
-                    : 'text-[var(--text-muted)] hover:text-[var(--foreground)]'
-                }`}
-              >
-                Create Account
-              </button>
-            </div>
-          ) : (
-            <div className="mb-5 flex items-center justify-between">
-              <span className="text-sm font-bold text-[var(--foreground)] flex items-center gap-1.5">
-                <KeyRound className="w-4 h-4 text-amber-500" />
-                Two-Factor Code
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('signin');
-                  setStatusMessage(null);
-                }}
-                className="text-sm text-[var(--text-muted)] hover:text-[var(--foreground)]"
-              >
-                Back
-              </button>
-            </div>
-          )}
+          {/* Passwordless Badge */}
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 text-[11px] font-extrabold uppercase tracking-wider mb-4">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>Passwordless Sign-In</span>
+          </div>
 
           {/* Title */}
-          <h2 className="text-2xl font-black text-[var(--foreground)] mb-5">
-            {mode === 'totp'
-              ? 'Google Authenticator'
-              : mode === 'signin'
-                ? 'Sign In'
-                : 'Create Account'}
+          <h2 className="text-2xl font-black text-[var(--foreground)] mb-1.5">
+            {step === 'email' ? 'Sign In or Join' : 'Check Your Email'}
           </h2>
+          <p className="text-xs sm:text-sm text-[var(--text-muted)] font-medium mb-5 leading-relaxed">
+            {step === 'email'
+              ? 'No password required. Enter your email to receive a one-time sign-in link and code.'
+              : `We sent a sign-in email to ${email.trim().toLowerCase()}.`}
+          </p>
 
           {/* Alert Message */}
           {statusMessage && (
@@ -345,15 +268,14 @@ export default function LoginPage() {
             </div>
           )}
 
-          {/* Sign In or Sign Up Form */}
-          {mode !== 'totp' ? (
-            <form onSubmit={mode === 'signin' ? handleSignIn : handleSignUp} className="space-y-4">
+          {step === 'email' ? (
+            <form onSubmit={handleSendOtp} className="space-y-4">
               <div>
                 <label
                   htmlFor="email"
                   className="block text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[var(--foreground)] mb-1.5"
                 >
-                  Email
+                  Email Address
                 </label>
                 <div className="relative">
                   <input
@@ -370,41 +292,6 @@ export default function LoginPage() {
                 </div>
               </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label
-                    htmlFor="password"
-                    className="block text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[var(--foreground)]"
-                  >
-                    Password
-                  </label>
-                  {mode === 'signup' && (
-                    <span className="text-xs text-[var(--text-muted)]">Min 6 characters</span>
-                  )}
-                </div>
-                <div className="relative">
-                  <input
-                    id="password"
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                    className="w-full h-13 px-4 pl-11 pr-11 rounded-2xl bg-[var(--input-bg)] border-2 border-[var(--input-border)] text-[var(--foreground)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-amber-500 text-base transition-colors"
-                  />
-                  <Lock className="w-5 h-5 text-[var(--text-muted)] absolute left-3.5 top-4 pointer-events-none" />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3.5 top-3.5 text-[var(--text-muted)] hover:text-[var(--foreground)] p-1 cursor-pointer"
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  >
-                    {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                  </button>
-                </div>
-              </div>
-
               <button
                 type="submit"
                 disabled={isLoading}
@@ -413,76 +300,83 @@ export default function LoginPage() {
                 {isLoading ? (
                   <span className="inline-flex items-center gap-2">
                     <span className="w-5 h-5 border-2 border-[#05080e] border-t-transparent rounded-full animate-spin" />
-                    Please wait...
+                    Sending…
                   </span>
                 ) : (
                   <>
-                    <span>{mode === 'signin' ? 'Sign In' : 'Create Account'}</span>
+                    <span>Send Sign-In Link / Code</span>
                     <ArrowRight className="w-5 h-5 stroke-[2.5]" />
                   </>
                 )}
               </button>
-
-              <div className="pt-2 text-center">
-                {mode === 'signin' ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode('signup');
-                      setStatusMessage(null);
-                    }}
-                    className="text-sm font-semibold text-[var(--text-muted)] hover:text-amber-500 transition-colors cursor-pointer"
-                  >
-                    Need an account? Create one
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode('signin');
-                      setStatusMessage(null);
-                    }}
-                    className="text-sm font-semibold text-[var(--text-muted)] hover:text-amber-500 transition-colors cursor-pointer"
-                  >
-                    Already have an account? Sign in
-                  </button>
-                )}
-              </div>
             </form>
           ) : (
-            /* Google Authenticator Form */
-            <form onSubmit={handleVerifyTotp} className="space-y-4">
+            <form onSubmit={handleVerifyOtp} className="space-y-4">
               <div>
                 <label
-                  htmlFor="totp"
-                  className="block text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[var(--foreground)] mb-1.5"
+                  htmlFor="otp-code"
+                  className="block text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[var(--foreground)] mb-1.5 flex items-center gap-1.5"
                 >
-                  6-Digit Authenticator Code
+                  <KeyRound className="w-4 h-4 text-amber-500" />
+                  <span>One-Time Verification Code</span>
                 </label>
                 <input
-                  id="totp"
+                  id="otp-code"
                   type="text"
+                  inputMode="numeric"
                   required
-                  maxLength={6}
+                  maxLength={8}
                   autoComplete="one-time-code"
                   placeholder="000000"
-                  value={totpCode}
-                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
                   className="w-full h-14 px-4 rounded-2xl bg-[var(--input-bg)] border-2 border-[var(--input-border)] text-[var(--foreground)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-amber-500 text-2xl font-mono tracking-widest text-center"
                 />
+                <p className="text-[11px] text-[var(--text-muted)] mt-1.5 text-center">
+                  You can either tap the link in your email or enter the code here.
+                </p>
               </div>
 
               <button
                 type="submit"
-                disabled={isLoading}
-                className="w-full h-14 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-base shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-50 min-h-[48px] cursor-pointer"
+                disabled={isLoading || otpCode.trim().length < 6}
+                className="helm-btn-gold w-full h-14 rounded-2xl active:scale-[0.98] text-[#05080e] font-black text-base transition-all flex items-center justify-center gap-2 disabled:opacity-50 min-h-[48px] cursor-pointer"
               >
                 {isLoading ? (
-                  <span className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  <span className="inline-flex items-center gap-2">
+                    <span className="w-5 h-5 border-2 border-[#05080e] border-t-transparent rounded-full animate-spin" />
+                    Verifying…
+                  </span>
                 ) : (
                   <span>Verify & Sign In</span>
                 )}
               </button>
+
+              <div className="pt-2 flex items-center justify-between gap-2 text-xs sm:text-sm">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep('email');
+                    setOtpCode('');
+                    setStatusMessage(null);
+                  }}
+                  className="font-semibold text-[var(--text-muted)] hover:text-[var(--foreground)] transition-colors cursor-pointer"
+                >
+                  ← Different email
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isLoading || resendCooldown > 0}
+                  onClick={() => sendOtpEmail(email.trim().toLowerCase())}
+                  className="font-bold text-amber-500 hover:text-amber-400 disabled:opacity-45 flex items-center gap-1 transition-colors cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>
+                    {resendCooldown > 0 ? `Resend (${resendCooldown}s)` : 'Resend email'}
+                  </span>
+                </button>
+              </div>
             </form>
           )}
         </div>
@@ -490,7 +384,7 @@ export default function LoginPage() {
 
       {/* Footer */}
       <footer className="w-full max-w-md mx-auto text-center text-xs text-[var(--text-muted)] z-10 py-1">
-        <p>MYBOYS</p>
+        <p>Boat Log · Secure Passwordless Access</p>
       </footer>
     </div>
   );
