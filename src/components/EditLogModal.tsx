@@ -13,6 +13,8 @@ import {
   Trash2,
   AlertCircle,
   Plus,
+  Camera,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { LogEntry, TankStatus } from '@/lib/types';
 import { FUEL_CAPACITY_LITERS } from '@/lib/calculations';
@@ -23,8 +25,13 @@ interface EditLogModalProps {
   entry: LogEntry | null;
   fuelCapacity?: number;
   onClose: () => void;
-  onSave: (updatedEntry: LogEntry) => Promise<void>;
+  onSave: (
+    updatedEntry: LogEntry,
+    receiptFile?: File | null,
+    removeReceipt?: boolean
+  ) => Promise<void>;
   onDelete: (entryId: string) => Promise<void>;
+  onViewReceipt?: (path: string) => void;
 }
 
 export function EditLogModal({
@@ -34,6 +41,7 @@ export function EditLogModal({
   onClose,
   onSave,
   onDelete,
+  onViewReceipt,
 }: EditLogModalProps) {
   const [eventDate, setEventDate] = useState('');
   // Check-in
@@ -49,6 +57,10 @@ export function EditLogModal({
   const [maintHours, setMaintHours] = useState('');
   const [maintCost, setMaintCost] = useState('');
   const [workItems, setWorkItems] = useState<string[]>([]);
+  // Receipt
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
+  const [removeReceipt, setRemoveReceipt] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -60,6 +72,9 @@ export function EditLogModal({
       setEventDate(entry.event_date);
       setErrorMessage(null);
       setShowConfirmDelete(false);
+      setReceiptFile(null);
+      setReceiptPreview(null);
+      setRemoveReceipt(false);
 
       if (entry.kind === 'checkin') {
         setEngineHours(entry.engine_hours !== null ? entry.engine_hours.toString() : '');
@@ -163,13 +178,31 @@ export function EditLogModal({
 
     try {
       setIsSubmitting(true);
-      await onSave(updated);
+      await onSave(updated, receiptFile, removeReceipt);
       onClose();
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : 'Failed to update entry');
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleReceiptFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > 8 * 1024 * 1024) {
+      setErrorMessage('Receipt photo must be under 8 MB.');
+      return;
+    }
+
+    setReceiptFile(file);
+    setRemoveReceipt(false);
+    const reader = new FileReader();
+    reader.onload = () => {
+      setReceiptPreview(reader.result as string);
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleDelete = async () => {
@@ -248,7 +281,7 @@ export function EditLogModal({
         </div>
 
         {/* Scrollable Form Body */}
-        <form onSubmit={handleSubmit} className="p-4 sm:p-6 overflow-y-auto space-y-4 flex-1">
+        <form onSubmit={handleSubmit} noValidate className="p-4 sm:p-6 overflow-y-auto space-y-4 flex-1">
           {errorMessage && (
             <div className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/40 text-rose-200 text-xs sm:text-sm flex items-start gap-2">
               <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
@@ -349,7 +382,8 @@ export function EditLogModal({
                 </label>
                 <input
                   type="number"
-                  step="0.1"
+                  step="any"
+                  inputMode="decimal"
                   min="0.1"
                   required
                   value={fuelAdded}
@@ -364,7 +398,8 @@ export function EditLogModal({
                 </label>
                 <input
                   type="number"
-                  step="1"
+                  step="any"
+                  inputMode="decimal"
                   min="0"
                   max={fuelCapacity}
                   required
@@ -380,7 +415,8 @@ export function EditLogModal({
                 </label>
                 <input
                   type="number"
-                  step="0.01"
+                  step="any"
+                  inputMode="decimal"
                   min="0"
                   placeholder="e.g. 3500"
                   value={refillCost}
@@ -478,6 +514,69 @@ export function EditLogModal({
                 </div>
               )}
             </>
+          )}
+
+          {/* RECEIPT PHOTO (Refill & Maintenance) */}
+          {(entry.kind === 'refill' || entry.kind === 'maintenance') && (
+            <div>
+              <label className="block text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[var(--foreground)] mb-2 flex items-center gap-1.5">
+                <Camera className="w-4 h-4 text-amber-500" />
+                Receipt Photo (Optional, max 8 MB)
+              </label>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label className="cursor-pointer min-h-[42px] px-3.5 py-2 rounded-xl bg-[var(--subcard-bg)] hover:bg-[var(--surface-card-hover)] border border-[var(--card-border)] text-xs sm:text-sm font-bold text-[var(--foreground)] flex items-center gap-2 transition-all">
+                  <Camera className="w-4 h-4 text-amber-500" />
+                  <span>
+                    {(entry.receipt_path && !removeReceipt) || receiptFile
+                      ? 'Replace Receipt'
+                      : 'Scan / Upload Receipt'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    className="hidden"
+                    onChange={handleReceiptFileChange}
+                  />
+                </label>
+
+                {entry.receipt_path && !removeReceipt && !receiptFile && onViewReceipt && (
+                  <button
+                    type="button"
+                    onClick={() => onViewReceipt(entry.receipt_path!)}
+                    className="min-h-[42px] px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-xs sm:text-sm font-bold text-amber-500 flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <ImageIcon className="w-4 h-4" />
+                    <span>View Receipt</span>
+                  </button>
+                )}
+
+                {((entry.receipt_path && !removeReceipt) || receiptFile) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReceiptFile(null);
+                      setReceiptPreview(null);
+                      setRemoveReceipt(true);
+                    }}
+                    className="text-xs font-bold text-rose-500 hover:underline px-2 py-1 cursor-pointer"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+
+              {receiptPreview && (
+                <div className="mt-3 relative w-24 h-24 rounded-xl overflow-hidden border border-[var(--card-border)] shadow-md">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={receiptPreview}
+                    alt="Receipt preview"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
+            </div>
           )}
 
           {/* Action Buttons */}

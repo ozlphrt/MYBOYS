@@ -1537,23 +1537,83 @@ export default function AppHome() {
   };
 
   // Update existing log entry
-  const handleUpdateEntry = async (updatedEntry: LogEntry) => {
+  const handleUpdateEntry = async (
+    updatedEntry: LogEntry,
+    receiptFile?: File | null,
+    removeReceipt?: boolean
+  ) => {
+    let nextReceiptPath: string | null = updatedEntry.receipt_path ?? null;
+
+    if (boat?.id === DEMO_BOAT_ID) {
+      if (receiptFile) {
+        nextReceiptPath = await new Promise<string | null>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+          reader.onerror = () => resolve(null);
+          reader.readAsDataURL(receiptFile);
+        });
+      } else if (removeReceipt) {
+        nextReceiptPath = null;
+      }
+
+      const finalDemoEntry: LogEntry = { ...updatedEntry, receipt_path: nextReceiptPath };
+      setEntries((prev) =>
+        prev.map((e) => (e.id === updatedEntry.id ? finalDemoEntry : e))
+      );
+      setLedTick((t) => t + 1);
+      return;
+    }
+
     const supabase = createClient();
-    const { error } = await (supabase
-      .from('log_entries') as any)
-      .update({
-        event_date: updatedEntry.event_date,
-        engine_hours: updatedEntry.engine_hours,
-        fuel_left_liters: updatedEntry.fuel_left_liters,
-        fuel_added_liters: updatedEntry.fuel_added_liters,
-        tank_status: updatedEntry.tank_status,
-        job_name: updatedEntry.job_name,
-        cost: updatedEntry.cost,
-      })
+
+    if (receiptFile) {
+      const ext = receiptFile.name.split('.').pop() || 'jpg';
+      const uploadPath = `${updatedEntry.boat_id}/${updatedEntry.id}/receipt.${ext}`;
+      const { error: uploadErr } = await supabase.storage
+        .from('receipts')
+        .upload(uploadPath, receiptFile, {
+          cacheControl: '3600',
+          upsert: true,
+        });
+      if (uploadErr) {
+        throw new Error(`Receipt photo upload failed: ${uploadErr.message}`);
+      }
+      nextReceiptPath = uploadPath;
+    } else if (removeReceipt && updatedEntry.receipt_path) {
+      try {
+        await supabase.storage.from('receipts').remove([updatedEntry.receipt_path]);
+      } catch {
+        // Best-effort storage cleanup
+      }
+      nextReceiptPath = null;
+    }
+
+    const updatePayload: Record<string, unknown> = {
+      event_date: updatedEntry.event_date,
+      engine_hours: updatedEntry.engine_hours,
+      fuel_left_liters: updatedEntry.fuel_left_liters,
+      fuel_added_liters: updatedEntry.fuel_added_liters,
+      tank_status: updatedEntry.tank_status,
+      job_name: updatedEntry.job_name,
+      cost: updatedEntry.cost,
+      receipt_path: nextReceiptPath,
+    };
+
+    let { error } = await (supabase.from('log_entries') as any)
+      .update(updatePayload)
       .eq('id', updatedEntry.id);
 
+    if (error && error.message.toLowerCase().includes('cost')) {
+      const retryPayload = { ...updatePayload };
+      delete retryPayload.cost;
+      const retryRes = await (supabase.from('log_entries') as any)
+        .update(retryPayload)
+        .eq('id', updatedEntry.id);
+      error = retryRes.error;
+    }
+
     if (error) {
-      console.warn('Supabase update log entry error, updating local state:', error.message);
+      throw new Error(`Could not update log entry: ${error.message}`);
     }
 
     // Update maintenance items if any
@@ -1570,8 +1630,9 @@ export default function AppHome() {
       }
     }
 
+    const finalEntry: LogEntry = { ...updatedEntry, receipt_path: nextReceiptPath };
     setEntries((prev) =>
-      prev.map((e) => (e.id === updatedEntry.id ? updatedEntry : e))
+      prev.map((e) => (e.id === updatedEntry.id ? finalEntry : e))
     );
     setLedTick((t) => t + 1);
   };
@@ -1954,6 +2015,7 @@ export default function AppHome() {
                   onClose={() => setEditingEntry(null)}
                   onSave={handleUpdateEntry}
                   onDelete={handleDeleteEntry}
+                  onViewReceipt={(path) => setViewingReceiptPath(path)}
                 />
 
                 <SettingsModal
