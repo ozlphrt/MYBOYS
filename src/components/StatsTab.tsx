@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   BarChart3,
   Gauge,
@@ -12,11 +13,12 @@ import {
   Wrench,
   CalendarRange,
   PieChart,
+  ChevronRight,
+  X,
 } from 'lucide-react';
 import { LogEntry, LogEntryKind } from '@/lib/types';
 import {
   FUEL_CAPACITY_LITERS,
-  formatOwnerName,
   formatTurkishDate,
   getTodayTurkey,
 } from '@/lib/calculations';
@@ -30,6 +32,7 @@ interface StatsTabProps {
 type TimeRange = '30d' | '90d' | '1y' | 'all';
 type MonthlyMetric = 'hours' | 'fuel' | 'spend';
 type DisplayKind = LogEntryKind | 'task';
+type KpiDetailKind = 'hours' | 'burn' | 'refills' | 'spend' | 'longest' | 'care';
 
 function isTaskEntry(entry: LogEntry): boolean {
   return (
@@ -88,6 +91,49 @@ function daysBetween(dateA: string, dateB: string): number {
   return Math.max(0, Math.round((msB - msA) / (1000 * 60 * 60 * 24)));
 }
 
+const KPI_MODAL_META: Record<
+  KpiDetailKind,
+  { title: string; subtitle: string; badgeClass: string }
+> = {
+  hours: {
+    title: 'Hours Run & Check-outs',
+    subtitle: 'Engine meter progression and individual trips',
+    badgeClass: 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30',
+  },
+  burn: {
+    title: 'Fuel Burn & Range',
+    subtitle: 'Net fuel consumed across check-out window',
+    badgeClass: 'bg-orange-500/15 text-orange-400 border-orange-500/30',
+  },
+  refills: {
+    title: 'Fuel Refills Log',
+    subtitle: 'Liters added, tank total & unit fuel pricing',
+    badgeClass: 'bg-amber-500/15 text-amber-500 border-amber-500/30',
+  },
+  spend: {
+    title: 'Logged Spend Breakdown',
+    subtitle: 'Fuel & maintenance expenses recorded',
+    badgeClass: 'bg-violet-500/15 text-violet-400 border-violet-500/30',
+  },
+  longest: {
+    title: 'Trips Ranked by Duration',
+    subtitle: 'Check-out intervals ordered longest to shortest',
+    badgeClass: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
+  },
+  care: {
+    title: 'Care, Pump-outs & Tasks',
+    subtitle: 'Sanitation cycles, services & onboard tasks',
+    badgeClass: 'bg-sky-500/15 text-sky-400 border-sky-500/30',
+  },
+};
+
+const RANGE_LABELS: Record<TimeRange, string> = {
+  '30d': 'Last 30 Days',
+  '90d': 'Last 90 Days',
+  '1y': 'Last Year',
+  all: 'All Time',
+};
+
 export function StatsTab({
   entries,
   fuelCapacity = FUEL_CAPACITY_LITERS,
@@ -99,16 +145,27 @@ export function StatsTab({
   const [selectedFuelId, setSelectedFuelId] = useState<string | null>(null);
   const [monthlyMetric, setMonthlyMetric] = useState<MonthlyMetric>('hours');
   const [selectedMonthKey, setSelectedMonthKey] = useState<string | null>(null);
+  const [activeKpi, setActiveKpi] = useState<KpiDetailKind | null>(null);
 
   useEffect(() => {
     setSelectedEngineId(null);
     setSelectedFuelId(null);
     setSelectedMonthKey(null);
+    setActiveKpi(null);
   }, [boatName]);
+
+  useEffect(() => {
+    if (!activeKpi) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveKpi(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeKpi]);
 
   const today = getTodayTurkey();
 
-  // Chronologically sorted full history (used for accurate initial trip deltas across range boundaries)
+  // Chronologically sorted full history
   const sortedAll = useMemo(
     () =>
       [...entries].sort((a, b) => {
@@ -120,23 +177,24 @@ export function StatsTab({
     [entries]
   );
 
-  // Map each engine-hour entry ID to its delta vs previous chronological reading
-  const tripDeltaById = useMemo(() => {
-    const map = new Map<string, number>();
-    const allEngineEntries = sortedAll.filter(
-      (e) =>
-        e.engine_hours !== null &&
-        (e.kind === 'checkin' || e.kind === 'maintenance')
+  // Compute check-out trip deltas strictly across consecutive CHECKIN entries
+  // (never subtracting older maintenance meter baselines from the first check-out).
+  const { tripDeltaById, prevHoursById } = useMemo(() => {
+    const deltaMap = new Map<string, number>();
+    const prevMap = new Map<string, number>();
+    const allCheckins = sortedAll.filter(
+      (e) => e.kind === 'checkin' && e.engine_hours !== null
     );
-    for (let i = 1; i < allEngineEntries.length; i++) {
-      const prev = Number(allEngineEntries[i - 1].engine_hours);
-      const curr = Number(allEngineEntries[i].engine_hours);
+    for (let i = 1; i < allCheckins.length; i++) {
+      const prev = Number(allCheckins[i - 1].engine_hours);
+      const curr = Number(allCheckins[i].engine_hours);
       const diff = curr - prev;
       if (diff >= 0) {
-        map.set(allEngineEntries[i].id, Number(diff.toFixed(2)));
+        deltaMap.set(allCheckins[i].id, Number(diff.toFixed(2)));
+        prevMap.set(allCheckins[i].id, prev);
       }
     }
-    return map;
+    return { tripDeltaById: deltaMap, prevHoursById: prevMap };
   }, [sortedAll]);
 
   const filteredEntries = useMemo(() => {
@@ -172,25 +230,10 @@ export function StatsTab({
     [filteredEntries]
   );
 
-  // Summary KPIs & Analytics
+  // Summary KPIs & Drill-down Analytics
   const analytics = useMemo(() => {
-    const firstEng = engineSeries[0]?.engine_hours ?? null;
-    const lastEng =
-      engineSeries.length > 0
-        ? engineSeries[engineSeries.length - 1].engine_hours
-        : null;
-    let hoursRun: number | null = null;
-    if (firstEng !== null && lastEng !== null && lastEng >= firstEng) {
-      hoursRun = Number((Number(lastEng) - Number(firstEng)).toFixed(2));
-    }
-    if ((hoursRun === null || hoursRun === 0) && engineSeries.length === 1) {
-      const singleDelta = tripDeltaById.get(engineSeries[0].id);
-      if (singleDelta !== undefined && singleDelta > 0) {
-        hoursRun = singleDelta;
-      }
-    }
-
     const checkins = filteredEntries.filter((e) => e.kind === 'checkin');
+    const checkinEngineSeries = checkins.filter((e) => e.engine_hours !== null);
     const refills = filteredEntries.filter((e) => e.kind === 'refill');
     const pumpouts = filteredEntries.filter((e) => e.kind === 'pumpout');
     const services = filteredEntries.filter(
@@ -198,14 +241,52 @@ export function StatsTab({
     );
     const tasks = filteredEntries.filter((e) => getDisplayKind(e) === 'task');
 
-    // Trip deltas (check-ins with known prior engine reading)
+    // Hours Run aligned strictly to check-out meter readings (falling back to all engineSeries only if 0 check-outs)
+    const activeHourSeries =
+      checkinEngineSeries.length > 0 ? checkinEngineSeries : engineSeries;
+    const firstHours =
+      activeHourSeries.length > 0
+        ? Number(activeHourSeries[0].engine_hours)
+        : null;
+    const lastHours =
+      activeHourSeries.length > 0
+        ? Number(activeHourSeries[activeHourSeries.length - 1].engine_hours)
+        : null;
+
+    let hoursRun: number | null = null;
+    if (
+      checkinEngineSeries.length >= 2 &&
+      firstHours !== null &&
+      lastHours !== null &&
+      lastHours >= firstHours
+    ) {
+      hoursRun = Number((lastHours - firstHours).toFixed(2));
+    } else if (checkinEngineSeries.length === 1) {
+      const singleDelta = tripDeltaById.get(checkinEngineSeries[0].id);
+      if (singleDelta !== undefined && singleDelta > 0) {
+        hoursRun = singleDelta;
+      }
+    } else if (
+      checkinEngineSeries.length === 0 &&
+      engineSeries.length >= 2 &&
+      firstHours !== null &&
+      lastHours !== null &&
+      lastHours >= firstHours
+    ) {
+      hoursRun = Number((lastHours - firstHours).toFixed(2));
+    }
+
+    // Trip deltas (only check-outs with a prior check-out reading)
     const tripDeltas = checkins
       .map((entry) => ({
         entry,
+        prevHours: prevHoursById.get(entry.id) ?? null,
         delta: tripDeltaById.get(entry.id) ?? null,
       }))
       .filter(
-        (item): item is { entry: LogEntry; delta: number } =>
+        (
+          item
+        ): item is { entry: LogEntry; prevHours: number | null; delta: number } =>
           item.delta !== null && item.delta > 0
       );
 
@@ -215,12 +296,10 @@ export function StatsTab({
         ? Number((sumTripHours / tripDeltas.length).toFixed(2))
         : null;
 
-    const longestTrip =
-      tripDeltas.length > 0
-        ? tripDeltas.reduce((best, cur) =>
-            cur.delta > best.delta ? cur : best
-          )
-        : null;
+    const tripsRanked = [...tripDeltas].sort((a, b) => b.delta - a.delta);
+    const longestTrip = tripsRanked[0] ?? null;
+    const shortestTrip =
+      tripsRanked.length > 0 ? tripsRanked[tripsRanked.length - 1] : null;
 
     // Fuel totals & unit price
     const totalRefilled = refills.reduce(
@@ -255,26 +334,113 @@ export function StatsTab({
       0
     );
 
-    // Fuel burn & range estimate
-    const firstFuel = fuelSeries[0]?.fuel_left_liters ?? null;
-    const lastFuel =
-      fuelSeries.length > 0
-        ? fuelSeries[fuelSeries.length - 1].fuel_left_liters
+    // Fuel burn & range estimate aligned strictly to [firstFuelCheckin, lastFuelCheckin]
+    const checkinWithFuel = checkinEngineSeries.filter(
+      (e) => e.fuel_left_liters !== null
+    );
+    const firstFuelCheckin = checkinWithFuel[0] ?? null;
+    const lastFuelCheckin =
+      checkinWithFuel.length >= 2
+        ? checkinWithFuel[checkinWithFuel.length - 1]
         : null;
 
     let avgBurn: number | null = null;
-    if (
-      hoursRun !== null &&
-      hoursRun > 0 &&
-      firstFuel !== null &&
-      lastFuel !== null
-    ) {
-      const refillsAfterFirst = refills
-        .filter((r) => r.id !== fuelSeries[0]?.id)
-        .reduce((sum, r) => sum + (Number(r.fuel_added_liters) || 0), 0);
-      const consumed = Number(firstFuel) + refillsAfterFirst - Number(lastFuel);
-      if (consumed > 0) {
-        avgBurn = Number((consumed / hoursRun).toFixed(1));
+    let burnBreakdown: {
+      startFuel: number;
+      startDate: string;
+      refillsInWindow: number;
+      endFuel: number;
+      endDate: string;
+      consumedLiters: number;
+      windowHours: number;
+    } | null = null;
+
+    if (firstFuelCheckin && lastFuelCheckin) {
+      const windowHours = Number(
+        (
+          Number(lastFuelCheckin.engine_hours) -
+          Number(firstFuelCheckin.engine_hours)
+        ).toFixed(2)
+      );
+      if (windowHours > 0) {
+        const startIdx = filteredEntries.findIndex(
+          (e) => e.id === firstFuelCheckin.id
+        );
+        const endIdx = filteredEntries.findIndex(
+          (e) => e.id === lastFuelCheckin.id
+        );
+        const refillsInWindow =
+          startIdx >= 0 && endIdx > startIdx
+            ? filteredEntries
+                .slice(startIdx + 1, endIdx)
+                .filter((e) => e.kind === 'refill')
+                .reduce(
+                  (sum, r) => sum + (Number(r.fuel_added_liters) || 0),
+                  0
+                )
+            : 0;
+        const startFuel = Number(firstFuelCheckin.fuel_left_liters);
+        const endFuel = Number(lastFuelCheckin.fuel_left_liters);
+        const consumedLiters = Number(
+          (startFuel + refillsInWindow - endFuel).toFixed(1)
+        );
+        if (consumedLiters > 0) {
+          avgBurn = Number((consumedLiters / windowHours).toFixed(1));
+          burnBreakdown = {
+            startFuel: Math.round(startFuel),
+            startDate: firstFuelCheckin.event_date,
+            refillsInWindow: Math.round(refillsInWindow),
+            endFuel: Math.round(endFuel),
+            endDate: lastFuelCheckin.event_date,
+            consumedLiters,
+            windowHours,
+          };
+        }
+      }
+    }
+
+    // Leg-by-leg fuel burn for consecutive check-outs without an intervening refill
+    const burnLegs: {
+      entry: LogEntry;
+      startDate: string;
+      hours: number;
+      liters: number;
+      rate: number;
+    }[] = [];
+    let prevBurnCheckin: LogEntry | null = null;
+    let hadRefillSincePrev = false;
+    for (const entry of filteredEntries) {
+      if (entry.kind === 'refill') {
+        hadRefillSincePrev = true;
+      } else if (
+        entry.kind === 'checkin' &&
+        entry.engine_hours !== null &&
+        entry.fuel_left_liters !== null
+      ) {
+        if (prevBurnCheckin && !hadRefillSincePrev) {
+          const dh = Number(
+            (
+              Number(entry.engine_hours) - Number(prevBurnCheckin.engine_hours)
+            ).toFixed(2)
+          );
+          const df = Number(
+            (
+              Number(prevBurnCheckin.fuel_left_liters) -
+              Number(entry.fuel_left_liters)
+            ).toFixed(1)
+          );
+          if (dh > 0 && df >= 0) {
+            burnLegs.push({
+              entry,
+              startDate: prevBurnCheckin.event_date,
+              hours: dh,
+              liters: df,
+              rate: Number((df / dh).toFixed(1)),
+            });
+          }
+        }
+        prevBurnCheckin = entry;
+        hadRefillSincePrev = false;
       }
     }
 
@@ -283,9 +449,19 @@ export function StatsTab({
         .slice()
         .reverse()
         .find((e) => e.fuel_left_liters !== null)?.fuel_left_liters ?? null;
+    const latestFuelLiters =
+      latestFuelReading !== null ? Number(latestFuelReading) : null;
     const estRangeHours =
-      avgBurn !== null && avgBurn > 0 && latestFuelReading !== null
-        ? Number((Number(latestFuelReading) / avgBurn).toFixed(1))
+      avgBurn !== null && avgBurn > 0 && latestFuelLiters !== null
+        ? Number((latestFuelLiters / avgBurn).toFixed(1))
+        : null;
+    const reserveLiters = safeCapacity * 0.2;
+    const usableRangeHours =
+      avgBurn !== null &&
+      avgBurn > 0 &&
+      latestFuelLiters !== null &&
+      latestFuelLiters > reserveLiters
+        ? Number(((latestFuelLiters - reserveLiters) / avgBurn).toFixed(1))
         : null;
 
     const costPerHour =
@@ -318,30 +494,66 @@ export function StatsTab({
       );
     }
 
+    const careEntries = filteredEntries
+      .filter(
+        (e) =>
+          e.kind === 'pumpout' ||
+          getDisplayKind(e) === 'maintenance' ||
+          getDisplayKind(e) === 'task'
+      )
+      .slice()
+      .reverse();
+
+    const costEntries = filteredEntries
+      .filter((e) => e.cost !== null && e.cost !== undefined && Number(e.cost) > 0)
+      .slice()
+      .reverse();
+
     const careTotal = pumpouts.length + services.length + tasks.length;
 
     return {
       hoursRun,
+      firstHours,
+      lastHours,
+      checkinsNewest: [...checkins].reverse(),
       checkinCount: checkins.length,
       avgTripHours,
+      tripsRanked,
       longestTrip,
+      shortestTrip,
       avgBurn,
+      burnBreakdown,
+      burnLegsNewest: [...burnLegs].reverse(),
+      latestFuelLiters,
       estRangeHours,
+      usableRangeHours,
+      refillsNewest: [...refills].reverse(),
       totalRefilled: Math.round(totalRefilled),
       refillCount: refills.length,
+      avgRefillLiters:
+        refills.length > 0 ? Math.round(totalRefilled / refills.length) : null,
       avgFuelPrice,
       fuelSpend: Math.round(fuelSpend),
       serviceSpend: Math.round(serviceSpend),
       totalCost: totalCost > 0 ? Math.round(totalCost) : null,
       costPerHour,
+      costEntries,
       pumpoutCount: pumpouts.length,
       serviceCount: services.length,
       taskCount: tasks.length,
+      careEntries,
       careTotal,
       avgDaysBetweenTrips,
       avgPumpoutDays,
     };
-  }, [filteredEntries, engineSeries, fuelSeries, tripDeltaById, sortedAll]);
+  }, [
+    filteredEntries,
+    engineSeries,
+    tripDeltaById,
+    prevHoursById,
+    sortedAll,
+    safeCapacity,
+  ]);
 
   // Monthly Activity Aggregation
   const monthlySeries = useMemo(() => {
@@ -527,6 +739,616 @@ export function StatsTab({
     analytics.serviceCount +
     analytics.taskCount;
 
+  const renderKpiModalBody = () => {
+    if (!activeKpi) return null;
+
+    if (activeKpi === 'hours') {
+      return (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-xl p-3 bg-black/20 dark:bg-white/5 border border-[var(--card-border)]">
+              <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                Net Hours Run
+              </div>
+              <div className="text-lg font-black font-mono text-emerald-500 mt-0.5">
+                {analytics.hoursRun !== null
+                  ? `+${analytics.hoursRun.toFixed(2)} h`
+                  : '—'}
+              </div>
+            </div>
+            <div className="rounded-xl p-3 bg-black/20 dark:bg-white/5 border border-[var(--card-border)]">
+              <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                Avg Trip Duration
+              </div>
+              <div className="text-lg font-black font-mono text-[var(--foreground)] mt-0.5">
+                {analytics.avgTripHours !== null
+                  ? `${analytics.avgTripHours.toFixed(2)} h`
+                  : '—'}
+              </div>
+            </div>
+            {analytics.firstHours !== null && analytics.lastHours !== null && (
+              <div className="col-span-2 rounded-xl px-3 py-2 bg-black/15 dark:bg-white/5 border border-[var(--card-border)] flex items-center justify-between text-xs">
+                <span className="font-bold text-[var(--text-muted)]">
+                  Meter Span
+                </span>
+                <span className="font-mono font-black text-[var(--foreground)]">
+                  {analytics.firstHours.toFixed(2)} h →{' '}
+                  {analytics.lastHours.toFixed(2)} h
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-[11px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+              Check-out Log ({analytics.checkinsNewest.length})
+            </div>
+            {analytics.checkinsNewest.length === 0 ? (
+              <div className="py-6 text-center text-xs text-[var(--text-muted)]">
+                No check-outs logged in this period.
+              </div>
+            ) : (
+              analytics.checkinsNewest.map((entry) => {
+                const delta = tripDeltaById.get(entry.id) ?? null;
+                return (
+                  <div
+                    key={entry.id}
+                    className="rounded-xl p-3 bg-black/15 dark:bg-white/5 border border-[var(--card-border)] flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-[var(--foreground)]">
+                        {formatTurkishDate(entry.event_date)}
+                      </div>
+                      <div className="text-[11px] text-[var(--text-muted)] font-medium mt-0.5">
+                        Meter:{' '}
+                        <span className="font-mono font-bold text-[var(--foreground)]">
+                          {entry.engine_hours !== null
+                            ? `${Number(entry.engine_hours).toFixed(2)} h`
+                            : '—'}
+                        </span>
+                        {entry.fuel_left_liters !== null
+                          ? ` · Fuel ${Math.round(Number(entry.fuel_left_liters))} L`
+                          : ''}
+                      </div>
+                    </div>
+                    <span
+                      className={`text-xs font-black font-mono px-2 py-1 rounded-lg border shrink-0 ${
+                        delta !== null && delta > 0
+                          ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30'
+                          : 'bg-black/20 dark:bg-white/5 text-[var(--text-muted)] border-[var(--card-border)]'
+                      }`}
+                    >
+                      {delta !== null && delta > 0
+                        ? `+${delta.toFixed(2)} h`
+                        : 'Baseline'}
+                    </span>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    if (activeKpi === 'burn') {
+      return (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-xl p-3 bg-black/20 dark:bg-white/5 border border-[var(--card-border)]">
+              <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                Average Burn
+              </div>
+              <div className="text-lg font-black font-mono text-orange-400 mt-0.5">
+                {analytics.avgBurn !== null ? `${analytics.avgBurn} L/h` : '—'}
+              </div>
+            </div>
+            <div className="rounded-xl p-3 bg-black/20 dark:bg-white/5 border border-[var(--card-border)]">
+              <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                Latest Tank Level
+              </div>
+              <div className="text-lg font-black font-mono text-[var(--foreground)] mt-0.5">
+                {analytics.latestFuelLiters !== null
+                  ? `${Math.round(analytics.latestFuelLiters)} L (${Math.round(
+                      (analytics.latestFuelLiters / safeCapacity) * 100
+                    )}%)`
+                  : '—'}
+              </div>
+            </div>
+            <div className="rounded-xl p-3 bg-black/20 dark:bg-white/5 border border-[var(--card-border)]">
+              <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                Est. Total Range
+              </div>
+              <div className="text-base font-black font-mono text-[var(--foreground)] mt-0.5">
+                {analytics.estRangeHours !== null
+                  ? `~${analytics.estRangeHours.toFixed(1)} h`
+                  : '—'}
+              </div>
+            </div>
+            <div className="rounded-xl p-3 bg-black/20 dark:bg-white/5 border border-[var(--card-border)]">
+              <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                Above 20% Reserve
+              </div>
+              <div className="text-base font-black font-mono text-emerald-500 mt-0.5">
+                {analytics.usableRangeHours !== null
+                  ? `~${analytics.usableRangeHours.toFixed(1)} h`
+                  : '—'}
+              </div>
+            </div>
+          </div>
+
+          {analytics.burnBreakdown ? (
+            <div className="rounded-xl p-3.5 bg-black/15 dark:bg-white/5 border border-[var(--card-border)] space-y-2 text-xs">
+              <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                How Avg Burn Is Calculated
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[var(--text-muted)]">
+                  Start ({formatShortDate(analytics.burnBreakdown.startDate)})
+                </span>
+                <span className="font-mono font-bold text-[var(--foreground)]">
+                  {analytics.burnBreakdown.startFuel} L
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[var(--text-muted)]">
+                  + Refills in window
+                </span>
+                <span className="font-mono font-bold text-amber-500">
+                  +{analytics.burnBreakdown.refillsInWindow} L
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[var(--text-muted)]">
+                  − End ({formatShortDate(analytics.burnBreakdown.endDate)})
+                </span>
+                <span className="font-mono font-bold text-[var(--foreground)]">
+                  −{analytics.burnBreakdown.endFuel} L
+                </span>
+              </div>
+              <div className="pt-2 border-t border-[var(--card-border)] flex justify-between font-black">
+                <span className="text-[var(--foreground)]">
+                  {analytics.burnBreakdown.consumedLiters} L ÷{' '}
+                  {analytics.burnBreakdown.windowHours.toFixed(2)} h
+                </span>
+                <span className="font-mono text-orange-400">
+                  {analytics.avgBurn} L/h
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div className="py-4 text-center text-xs text-[var(--text-muted)]">
+              Log at least 2 check-outs with fuel & hour readings to compute burn rate.
+            </div>
+          )}
+
+          {analytics.burnLegsNewest.length > 0 && (
+            <div className="space-y-2">
+              <div className="text-[11px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                Unrefueled Trip Legs ({analytics.burnLegsNewest.length})
+              </div>
+              {analytics.burnLegsNewest.map((leg) => (
+                <div
+                  key={leg.entry.id}
+                  className="rounded-xl p-3 bg-black/15 dark:bg-white/5 border border-[var(--card-border)] flex items-center justify-between gap-2 text-xs"
+                >
+                  <div>
+                    <div className="font-extrabold text-[var(--foreground)]">
+                      {formatShortDate(leg.startDate)} →{' '}
+                      {formatShortDate(leg.entry.event_date)}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)] font-mono mt-0.5">
+                      {leg.liters} L burned · {leg.hours.toFixed(2)} h
+                    </div>
+                  </div>
+                  <span className="font-mono font-black text-orange-400">
+                    {leg.rate} L/h
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    if (activeKpi === 'refills') {
+      return (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-xl p-3 bg-black/20 dark:bg-white/5 border border-[var(--card-border)]">
+              <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                Total Refilled
+              </div>
+              <div className="text-lg font-black font-mono text-amber-500 mt-0.5">
+                {analytics.totalRefilled} L
+              </div>
+            </div>
+            <div className="rounded-xl p-3 bg-black/20 dark:bg-white/5 border border-[var(--card-border)]">
+              <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                Avg Price / Liter
+              </div>
+              <div className="text-lg font-black font-mono text-[var(--foreground)] mt-0.5">
+                {analytics.avgFuelPrice !== null
+                  ? `₺${analytics.avgFuelPrice.toFixed(2)}/L`
+                  : '—'}
+              </div>
+            </div>
+            <div className="rounded-xl p-3 bg-black/20 dark:bg-white/5 border border-[var(--card-border)]">
+              <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                Avg Refill Size
+              </div>
+              <div className="text-base font-black font-mono text-[var(--foreground)] mt-0.5">
+                {analytics.avgRefillLiters !== null
+                  ? `${analytics.avgRefillLiters} L`
+                  : '—'}
+              </div>
+            </div>
+            <div className="rounded-xl p-3 bg-black/20 dark:bg-white/5 border border-[var(--card-border)]">
+              <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                Fuel Spend
+              </div>
+              <div className="text-base font-black font-mono text-amber-500 mt-0.5">
+                {analytics.fuelSpend > 0
+                  ? `₺${analytics.fuelSpend.toLocaleString('tr-TR')}`
+                  : '—'}
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-[11px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+              Refill History ({analytics.refillsNewest.length})
+            </div>
+            {analytics.refillsNewest.length === 0 ? (
+              <div className="py-6 text-center text-xs text-[var(--text-muted)]">
+                No refills recorded in this period.
+              </div>
+            ) : (
+              analytics.refillsNewest.map((entry) => {
+                const liters = Number(entry.fuel_added_liters || 0);
+                const cost = entry.cost ? Number(entry.cost) : null;
+                const unitPrice =
+                  cost && liters > 0 ? (cost / liters).toFixed(2) : null;
+                return (
+                  <div
+                    key={entry.id}
+                    className="rounded-xl p-3 bg-black/15 dark:bg-white/5 border border-amber-500/25 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-[var(--foreground)]">
+                        {formatTurkishDate(entry.event_date)}
+                      </div>
+                      <div className="text-[11px] text-[var(--text-muted)] font-medium mt-0.5">
+                        <span className="font-mono font-black text-amber-500">
+                          +{liters.toFixed(1)} L
+                        </span>
+                        {entry.fuel_left_liters !== null
+                          ? ` · Tank ${Math.round(Number(entry.fuel_left_liters))} L`
+                          : ''}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      {cost ? (
+                        <>
+                          <div className="text-xs font-black font-mono text-[var(--foreground)]">
+                            ₺{cost.toLocaleString('tr-TR')}
+                          </div>
+                          {unitPrice && (
+                            <div className="text-[10px] font-mono text-amber-500">
+                              ₺{unitPrice}/L
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <span className="text-[11px] text-[var(--text-muted)]">
+                          No cost
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    if (activeKpi === 'spend') {
+      const total = analytics.totalCost ?? 0;
+      const fuelPct =
+        total > 0 ? Math.round((analytics.fuelSpend / total) * 100) : 0;
+      const servicePct = total > 0 ? Math.max(0, 100 - fuelPct) : 0;
+
+      return (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-xl p-3 bg-black/20 dark:bg-white/5 border border-[var(--card-border)]">
+              <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                Total Spend
+              </div>
+              <div className="text-lg font-black font-mono text-amber-500 mt-0.5">
+                {analytics.totalCost !== null
+                  ? `₺${analytics.totalCost.toLocaleString('tr-TR')}`
+                  : '—'}
+              </div>
+            </div>
+            <div className="rounded-xl p-3 bg-black/20 dark:bg-white/5 border border-[var(--card-border)]">
+              <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                Cost / Engine Hour
+              </div>
+              <div className="text-lg font-black font-mono text-[var(--foreground)] mt-0.5">
+                {analytics.costPerHour !== null
+                  ? `₺${analytics.costPerHour.toLocaleString('tr-TR')}/h`
+                  : '—'}
+              </div>
+            </div>
+            <div className="rounded-xl p-3 bg-amber-500/10 border border-amber-500/25">
+              <div className="text-[10px] font-black uppercase tracking-wider text-amber-500">
+                Fuel ({fuelPct}%)
+              </div>
+              <div className="text-base font-black font-mono text-[var(--foreground)] mt-0.5">
+                ₺{analytics.fuelSpend.toLocaleString('tr-TR')}
+              </div>
+            </div>
+            <div className="rounded-xl p-3 bg-violet-500/10 border border-violet-500/25">
+              <div className="text-[10px] font-black uppercase tracking-wider text-violet-400">
+                Service ({servicePct}%)
+              </div>
+              <div className="text-base font-black font-mono text-[var(--foreground)] mt-0.5">
+                ₺{analytics.serviceSpend.toLocaleString('tr-TR')}
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-[11px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+              Costed Entries ({analytics.costEntries.length})
+            </div>
+            {analytics.costEntries.length === 0 ? (
+              <div className="py-6 text-center text-xs text-[var(--text-muted)]">
+                No expenses recorded in this period.
+              </div>
+            ) : (
+              analytics.costEntries.map((entry) => {
+                const dk = getDisplayKind(entry);
+                const badgeCls =
+                  dk === 'refill'
+                    ? 'bg-amber-500/15 text-amber-500 border-amber-500/30'
+                    : dk === 'task'
+                    ? 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+                    : 'bg-violet-500/15 text-violet-400 border-violet-500/30';
+                const label =
+                  dk === 'refill'
+                    ? `Fuel Refill (+${Number(entry.fuel_added_liters || 0).toFixed(1)} L)`
+                    : entry.job_name || (dk === 'task' ? 'Task' : 'Service');
+                return (
+                  <div
+                    key={entry.id}
+                    className="rounded-xl p-3 bg-black/15 dark:bg-white/5 border border-[var(--card-border)] flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`text-[10px] font-black px-2 py-0.5 rounded border ${badgeCls}`}
+                        >
+                          {dk === 'refill'
+                            ? 'Refill'
+                            : dk === 'task'
+                            ? 'Task'
+                            : 'Service'}
+                        </span>
+                        <span className="text-xs font-bold text-[var(--foreground)] truncate">
+                          {label}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[var(--text-muted)] mt-1">
+                        {formatTurkishDate(entry.event_date)}
+                      </div>
+                    </div>
+                    <span className="text-sm font-black font-mono text-amber-500 shrink-0">
+                      ₺{Number(entry.cost).toLocaleString('tr-TR')}
+                    </span>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    if (activeKpi === 'longest') {
+      const maxDelta = analytics.longestTrip?.delta ?? 1;
+      return (
+        <div className="space-y-4">
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-xl p-3 bg-black/20 dark:bg-white/5 border border-[var(--card-border)]">
+              <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                Longest
+              </div>
+              <div className="text-sm sm:text-base font-black font-mono text-amber-400 mt-0.5">
+                {analytics.longestTrip
+                  ? `${analytics.longestTrip.delta.toFixed(2)} h`
+                  : '—'}
+              </div>
+            </div>
+            <div className="rounded-xl p-3 bg-black/20 dark:bg-white/5 border border-[var(--card-border)]">
+              <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                Average
+              </div>
+              <div className="text-sm sm:text-base font-black font-mono text-[var(--foreground)] mt-0.5">
+                {analytics.avgTripHours !== null
+                  ? `${analytics.avgTripHours.toFixed(2)} h`
+                  : '—'}
+              </div>
+            </div>
+            <div className="rounded-xl p-3 bg-black/20 dark:bg-white/5 border border-[var(--card-border)]">
+              <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                Shortest
+              </div>
+              <div className="text-sm sm:text-base font-black font-mono text-[var(--foreground)] mt-0.5">
+                {analytics.shortestTrip
+                  ? `${analytics.shortestTrip.delta.toFixed(2)} h`
+                  : '—'}
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-[11px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+              Measured Check-out Trips ({analytics.tripsRanked.length})
+            </div>
+            {analytics.tripsRanked.length === 0 ? (
+              <div className="py-6 text-center text-xs text-[var(--text-muted)]">
+                At least 2 check-outs are required to measure trip durations.
+              </div>
+            ) : (
+              analytics.tripsRanked.map((trip, idx) => {
+                const pct = Math.max(
+                  6,
+                  Math.round((trip.delta / maxDelta) * 100)
+                );
+                return (
+                  <div
+                    key={trip.entry.id}
+                    className="rounded-xl p-3 bg-black/15 dark:bg-white/5 border border-[var(--card-border)] space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-[10px] font-black font-mono px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400">
+                          #{idx + 1}
+                        </span>
+                        <span className="text-xs font-extrabold text-[var(--foreground)] truncate">
+                          {formatTurkishDate(trip.entry.event_date)}
+                        </span>
+                      </div>
+                      <span className="text-sm font-black font-mono text-emerald-500 shrink-0">
+                        +{trip.delta.toFixed(2)} h
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full bg-black/25 dark:bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-amber-400"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    {trip.prevHours !== null &&
+                      trip.entry.engine_hours !== null && (
+                        <div className="text-[11px] text-[var(--text-muted)] font-mono">
+                          {trip.prevHours.toFixed(2)} h →{' '}
+                          {Number(trip.entry.engine_hours).toFixed(2)} h
+                        </div>
+                      )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    // activeKpi === 'care'
+    return (
+      <div className="space-y-4">
+        <div className="grid grid-cols-3 gap-2">
+          <div className="rounded-xl p-3 bg-sky-500/10 border border-sky-500/25">
+            <div className="text-[10px] font-black uppercase tracking-wider text-sky-400">
+              Pump-outs
+            </div>
+            <div className="text-lg font-black font-mono text-[var(--foreground)] mt-0.5">
+              {analytics.pumpoutCount}
+            </div>
+            {analytics.avgPumpoutDays !== null && (
+              <div className="text-[10px] text-[var(--text-muted)] font-mono">
+                ~{analytics.avgPumpoutDays}d avg
+              </div>
+            )}
+          </div>
+          <div className="rounded-xl p-3 bg-violet-500/10 border border-violet-500/25">
+            <div className="text-[10px] font-black uppercase tracking-wider text-violet-400">
+              Services
+            </div>
+            <div className="text-lg font-black font-mono text-[var(--foreground)] mt-0.5">
+              {analytics.serviceCount}
+            </div>
+          </div>
+          <div className="rounded-xl p-3 bg-rose-500/10 border border-rose-500/25">
+            <div className="text-[10px] font-black uppercase tracking-wider text-rose-400">
+              Tasks
+            </div>
+            <div className="text-lg font-black font-mono text-[var(--foreground)] mt-0.5">
+              {analytics.taskCount}
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <div className="text-[11px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+            Care & Task Log ({analytics.careEntries.length})
+          </div>
+          {analytics.careEntries.length === 0 ? (
+            <div className="py-6 text-center text-xs text-[var(--text-muted)]">
+              No pump-outs, services, or tasks logged in this period.
+            </div>
+          ) : (
+            analytics.careEntries.map((entry) => {
+              const dk = getDisplayKind(entry);
+              const badgeCls =
+                dk === 'pumpout'
+                  ? 'bg-sky-500/15 text-sky-400 border-sky-500/30'
+                  : dk === 'task'
+                  ? 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+                  : 'bg-violet-500/15 text-violet-400 border-violet-500/30';
+              const badgeLabel =
+                dk === 'pumpout'
+                  ? 'Pump-out'
+                  : dk === 'task'
+                  ? 'Task'
+                  : 'Service';
+              const title =
+                dk === 'pumpout'
+                  ? 'Waste Tank Emptied'
+                  : entry.job_name || badgeLabel;
+              return (
+                <div
+                  key={entry.id}
+                  className="rounded-xl p-3 bg-black/15 dark:bg-white/5 border border-[var(--card-border)] flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`text-[10px] font-black px-2 py-0.5 rounded border shrink-0 ${badgeCls}`}
+                      >
+                        {badgeLabel}
+                      </span>
+                      <span className="text-xs font-extrabold text-[var(--foreground)] truncate">
+                        {title}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)] mt-1">
+                      {formatTurkishDate(entry.event_date)}
+                      {entry.engine_hours !== null
+                        ? ` · ${Number(entry.engine_hours).toFixed(2)} h`
+                        : ''}
+                    </div>
+                  </div>
+                  {entry.cost ? (
+                    <span className="text-xs font-black font-mono text-amber-500 shrink-0">
+                      ₺{Number(entry.cost).toLocaleString('tr-TR')}
+                    </span>
+                  ) : null}
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-4 pb-4">
       {/* Header + Timeframe Toggle */}
@@ -541,7 +1363,7 @@ export function StatsTab({
                 {boatName ? `${boatName} Stats` : 'Vessel Stats'}
               </h2>
               <p className="text-xs text-[var(--text-muted)] font-medium">
-                Engine hours, fuel analytics & spend breakdown
+                Tap any card or chart point for detailed breakdown
               </p>
             </div>
           </div>
@@ -581,13 +1403,20 @@ export function StatsTab({
         </div>
       </div>
 
-      {/* 6-Tile KPI Summary Grid */}
+      {/* 6-Tile Interactive KPI Summary Grid */}
       <section className="grid grid-cols-2 gap-2.5" aria-label="Telemetry Summary">
         {/* 1. Hours Run */}
-        <div className="helm-panel rounded-2xl p-3.5">
-          <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
-            <Gauge className="w-3.5 h-3.5 text-emerald-500" />
-            <span>Hours Run</span>
+        <button
+          type="button"
+          onClick={() => setActiveKpi('hours')}
+          className="helm-panel rounded-2xl p-3.5 text-left w-full hover:border-amber-500/50 active:scale-[0.98] transition-all cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-1 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+            <span className="flex items-center gap-1.5">
+              <Gauge className="w-3.5 h-3.5 text-emerald-500" />
+              <span>Hours Run</span>
+            </span>
+            <ChevronRight className="w-3.5 h-3.5 opacity-60 group-hover:text-amber-500 group-hover:translate-x-0.5 transition-all shrink-0" />
           </div>
           <div className="text-lg sm:text-xl font-black font-mono text-[var(--foreground)] mt-1">
             {analytics.hoursRun !== null
@@ -601,13 +1430,20 @@ export function StatsTab({
               ? ` · avg ${analytics.avgTripHours.toFixed(2)} h`
               : ''}
           </div>
-        </div>
+        </button>
 
         {/* 2. Avg Burn */}
-        <div className="helm-panel rounded-2xl p-3.5">
-          <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
-            <Flame className="w-3.5 h-3.5 text-orange-400" />
-            <span>Avg Burn</span>
+        <button
+          type="button"
+          onClick={() => setActiveKpi('burn')}
+          className="helm-panel rounded-2xl p-3.5 text-left w-full hover:border-amber-500/50 active:scale-[0.98] transition-all cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-1 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+            <span className="flex items-center gap-1.5">
+              <Flame className="w-3.5 h-3.5 text-orange-400" />
+              <span>Avg Burn</span>
+            </span>
+            <ChevronRight className="w-3.5 h-3.5 opacity-60 group-hover:text-amber-500 group-hover:translate-x-0.5 transition-all shrink-0" />
           </div>
           <div className="text-lg sm:text-xl font-black font-mono text-[var(--foreground)] mt-1">
             {analytics.avgBurn !== null ? `${analytics.avgBurn} L/h` : '—'}
@@ -617,13 +1453,20 @@ export function StatsTab({
               ? `~${analytics.estRangeHours.toFixed(1)} h est. range`
               : 'Estimated rate'}
           </div>
-        </div>
+        </button>
 
         {/* 3. Fuel Refilled */}
-        <div className="helm-panel rounded-2xl p-3.5">
-          <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
-            <Droplets className="w-3.5 h-3.5 text-amber-500" />
-            <span>Fuel Refilled</span>
+        <button
+          type="button"
+          onClick={() => setActiveKpi('refills')}
+          className="helm-panel rounded-2xl p-3.5 text-left w-full hover:border-amber-500/50 active:scale-[0.98] transition-all cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-1 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+            <span className="flex items-center gap-1.5">
+              <Droplets className="w-3.5 h-3.5 text-amber-500" />
+              <span>Fuel Refilled</span>
+            </span>
+            <ChevronRight className="w-3.5 h-3.5 opacity-60 group-hover:text-amber-500 group-hover:translate-x-0.5 transition-all shrink-0" />
           </div>
           <div className="text-lg sm:text-xl font-black font-mono text-[var(--foreground)] mt-1">
             {analytics.totalRefilled > 0
@@ -637,13 +1480,20 @@ export function StatsTab({
               ? ` · ₺${analytics.avgFuelPrice.toFixed(1)}/L`
               : ''}
           </div>
-        </div>
+        </button>
 
         {/* 4. Logged Spend */}
-        <div className="helm-panel rounded-2xl p-3.5">
-          <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
-            <Wallet className="w-3.5 h-3.5 text-violet-400" />
-            <span>Logged Spend</span>
+        <button
+          type="button"
+          onClick={() => setActiveKpi('spend')}
+          className="helm-panel rounded-2xl p-3.5 text-left w-full hover:border-amber-500/50 active:scale-[0.98] transition-all cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-1 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+            <span className="flex items-center gap-1.5">
+              <Wallet className="w-3.5 h-3.5 text-violet-400" />
+              <span>Logged Spend</span>
+            </span>
+            <ChevronRight className="w-3.5 h-3.5 opacity-60 group-hover:text-amber-500 group-hover:translate-x-0.5 transition-all shrink-0" />
           </div>
           <div className="text-lg sm:text-xl font-black font-mono text-amber-500 mt-1">
             {analytics.totalCost !== null
@@ -655,13 +1505,20 @@ export function StatsTab({
               ? `₺${analytics.costPerHour.toLocaleString('tr-TR')}/h`
               : 'Fuel & service'}
           </div>
-        </div>
+        </button>
 
         {/* 5. Longest Trip */}
-        <div className="helm-panel rounded-2xl p-3.5">
-          <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
-            <Trophy className="w-3.5 h-3.5 text-amber-400" />
-            <span>Longest Trip</span>
+        <button
+          type="button"
+          onClick={() => setActiveKpi('longest')}
+          className="helm-panel rounded-2xl p-3.5 text-left w-full hover:border-amber-500/50 active:scale-[0.98] transition-all cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-1 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+            <span className="flex items-center gap-1.5">
+              <Trophy className="w-3.5 h-3.5 text-amber-400" />
+              <span>Longest Trip</span>
+            </span>
+            <ChevronRight className="w-3.5 h-3.5 opacity-60 group-hover:text-amber-500 group-hover:translate-x-0.5 transition-all shrink-0" />
           </div>
           <div className="text-lg sm:text-xl font-black font-mono text-[var(--foreground)] mt-1">
             {analytics.longestTrip !== null
@@ -670,21 +1527,23 @@ export function StatsTab({
           </div>
           <div className="text-[11px] text-[var(--text-muted)] font-medium mt-0.5 truncate">
             {analytics.longestTrip !== null
-              ? `${formatShortDate(analytics.longestTrip.entry.event_date)} · ${
-                  formatOwnerName(
-                    analytics.longestTrip.entry.author_name ||
-                      analytics.longestTrip.entry.author_email
-                  ) || 'Crew'
-                }`
-              : 'Needs 2+ readings'}
+              ? formatTurkishDate(analytics.longestTrip.entry.event_date)
+              : 'Needs 2+ check-outs'}
           </div>
-        </div>
+        </button>
 
         {/* 6. Care & Tasks */}
-        <div className="helm-panel rounded-2xl p-3.5">
-          <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
-            <Wrench className="w-3.5 h-3.5 text-sky-400" />
-            <span>Care & Tasks</span>
+        <button
+          type="button"
+          onClick={() => setActiveKpi('care')}
+          className="helm-panel rounded-2xl p-3.5 text-left w-full hover:border-amber-500/50 active:scale-[0.98] transition-all cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-1 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+            <span className="flex items-center gap-1.5">
+              <Wrench className="w-3.5 h-3.5 text-sky-400" />
+              <span>Care & Tasks</span>
+            </span>
+            <ChevronRight className="w-3.5 h-3.5 opacity-60 group-hover:text-amber-500 group-hover:translate-x-0.5 transition-all shrink-0" />
           </div>
           <div className="text-lg sm:text-xl font-black font-mono text-[var(--foreground)] mt-1">
             {analytics.careTotal > 0 ? analytics.careTotal : '—'}
@@ -694,7 +1553,7 @@ export function StatsTab({
               ? `Pump-out ~${analytics.avgPumpoutDays}d · ${analytics.serviceCount}s · ${analytics.taskCount}t`
               : `${analytics.pumpoutCount}p · ${analytics.serviceCount}s · ${analytics.taskCount}t`}
           </div>
-        </div>
+        </button>
       </section>
 
       {/* CHART 1: ENGINE HOURS OVER TIME */}
@@ -731,13 +1590,11 @@ export function StatsTab({
                   : 'Check Out'}
               </div>
               <div className="text-[11px] text-[var(--text-muted)] truncate">
-                {formatOwnerName(
-                  activeEnginePoint.entry.author_name ||
-                    activeEnginePoint.entry.author_email
-                )}
-                {activeEnginePoint.delta !== null && activeEnginePoint.delta >= 0
-                  ? ` · +${activeEnginePoint.delta.toFixed(2)} h trip`
-                  : ''}
+                {activeEnginePoint.entry.kind === 'maintenance'
+                  ? 'Service meter reading'
+                  : activeEnginePoint.delta !== null && activeEnginePoint.delta > 0
+                  ? `+${activeEnginePoint.delta.toFixed(2)} h trip`
+                  : 'Baseline check-out'}
               </div>
             </div>
             <div className="text-right shrink-0">
@@ -896,13 +1753,9 @@ export function StatsTab({
                   : 'Check-out'}
               </div>
               <div className="text-[11px] text-[var(--text-muted)] truncate">
-                {formatOwnerName(
-                  activeFuelPoint.entry.author_name ||
-                    activeFuelPoint.entry.author_email
-                )}
                 {activeFuelPoint.entry.cost
-                  ? ` · ₺${Number(activeFuelPoint.entry.cost).toLocaleString('tr-TR')}`
-                  : ''}
+                  ? `₺${Number(activeFuelPoint.entry.cost).toLocaleString('tr-TR')} logged`
+                  : `${Math.round((activeFuelPoint.val / safeCapacity) * 100)}% tank level`}
               </div>
             </div>
             <div className="text-right shrink-0">
@@ -1139,58 +1992,97 @@ export function StatsTab({
               </div>
             )}
 
-            <div className="flex items-end gap-1.5 h-32 pt-2 px-1">
-              {monthlySeries.items.map((m) => {
-                const rawVal =
-                  monthlyMetric === 'hours'
-                    ? m.hours
-                    : monthlyMetric === 'fuel'
-                    ? m.fuel
-                    : m.spend;
-                const pct =
-                  rawVal > 0 ? Math.max(8, Math.round((rawVal / monthlyMax) * 100)) : 4;
-                const isSelected = activeMonth?.key === m.key;
-                const barColor =
-                  monthlyMetric === 'hours'
-                    ? isSelected
-                      ? 'bg-emerald-400'
-                      : 'bg-emerald-500/75'
-                    : monthlyMetric === 'fuel'
-                    ? isSelected
-                      ? 'bg-amber-400'
-                      : 'bg-amber-500/75'
-                    : isSelected
-                    ? 'bg-violet-400'
-                    : 'bg-violet-500/75';
-                return (
-                  <button
-                    key={m.key}
-                    type="button"
-                    onClick={() => setSelectedMonthKey(m.key)}
-                    className="flex-1 min-w-0 h-full flex flex-col items-center justify-end gap-1.5 cursor-pointer group"
-                    aria-label={`${formatMonthLong(m.key)}: ${rawVal}`}
-                  >
-                    <div className="w-full flex-1 flex items-end justify-center">
-                      <div
-                        className={`w-full max-w-[28px] rounded-t-lg transition-all duration-200 ${
-                          rawVal === 0 ? 'bg-[var(--card-border)]' : barColor
-                        } ${isSelected ? 'ring-2 ring-white/70' : ''}`}
-                        style={{ height: `${pct}%` }}
-                      />
-                    </div>
-                    <span
-                      className={`text-[10px] font-bold truncate w-full text-center ${
-                        isSelected
-                          ? 'text-[var(--foreground)]'
-                          : 'text-[var(--text-muted)]'
-                      }`}
-                    >
-                      {formatMonthLabel(m.key, monthlySeries.multiYear)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            {(() => {
+              const monthCount = monthlySeries.items.length;
+              const gapClass =
+                monthCount <= 4
+                  ? 'gap-3'
+                  : monthCount <= 6
+                  ? 'gap-2'
+                  : 'gap-1.5';
+              const maxBarWidthClass =
+                monthCount === 1 ? 'max-w-[160px]' : 'max-w-none';
+              const showBarValues = monthCount <= 6;
+
+              return (
+                <div className={`flex items-end ${gapClass} h-36 pt-2 px-1`}>
+                  {monthlySeries.items.map((m) => {
+                    const rawVal =
+                      monthlyMetric === 'hours'
+                        ? m.hours
+                        : monthlyMetric === 'fuel'
+                        ? m.fuel
+                        : m.spend;
+                    const pct =
+                      rawVal > 0
+                        ? Math.max(8, Math.round((rawVal / monthlyMax) * 100))
+                        : 4;
+                    const isSelected = activeMonth?.key === m.key;
+                    const barColor =
+                      monthlyMetric === 'hours'
+                        ? isSelected
+                          ? 'bg-emerald-400'
+                          : 'bg-emerald-500/75'
+                        : monthlyMetric === 'fuel'
+                        ? isSelected
+                          ? 'bg-amber-400'
+                          : 'bg-amber-500/75'
+                        : isSelected
+                        ? 'bg-violet-400'
+                        : 'bg-violet-500/75';
+                    const barValueLabel =
+                      rawVal <= 0
+                        ? ''
+                        : monthlyMetric === 'hours'
+                        ? `${m.hours.toFixed(1)}h`
+                        : monthlyMetric === 'fuel'
+                        ? `${m.fuel}L`
+                        : m.spend >= 1000
+                        ? `₺${(m.spend / 1000).toFixed(1)}k`
+                        : `₺${m.spend}`;
+
+                    return (
+                      <button
+                        key={m.key}
+                        type="button"
+                        onClick={() => setSelectedMonthKey(m.key)}
+                        className="flex-1 min-w-0 h-full flex flex-col items-center justify-end gap-1.5 cursor-pointer group"
+                        aria-label={`${formatMonthLong(m.key)}: ${rawVal}`}
+                      >
+                        {showBarValues && (
+                          <span
+                            className={`h-4 shrink-0 text-[10px] font-mono font-extrabold leading-none flex items-end ${
+                              isSelected
+                                ? 'text-[var(--foreground)]'
+                                : 'text-[var(--text-muted)]'
+                            }`}
+                          >
+                            {barValueLabel}
+                          </span>
+                        )}
+                        <div className="w-full flex-1 min-h-0 flex items-end justify-center">
+                          <div
+                            className={`w-full ${maxBarWidthClass} rounded-t-xl transition-all duration-200 ${
+                              rawVal === 0 ? 'bg-[var(--card-border)]' : barColor
+                            } ${isSelected ? 'ring-2 ring-white/70' : ''}`}
+                            style={{ height: `${pct}%` }}
+                          />
+                        </div>
+                        <span
+                          className={`text-[10px] font-bold truncate w-full text-center shrink-0 ${
+                            isSelected
+                              ? 'text-[var(--foreground)]'
+                              : 'text-[var(--text-muted)]'
+                          }`}
+                        >
+                          {formatMonthLabel(m.key, monthlySeries.multiYear)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </>
         )}
       </section>
@@ -1365,6 +2257,60 @@ export function StatsTab({
           )}
         </div>
       </section>
+
+      {/* Portaled KPI Drill-Down Modal */}
+      {activeKpi &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in"
+            onClick={() => setActiveKpi(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="kpi-detail-title"
+          >
+            <div
+              className="w-full sm:max-w-md max-h-[85vh] flex flex-col bg-[var(--modal-bg)] border-t sm:border border-[var(--modal-border)] rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden text-[var(--foreground)]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Sticky Header */}
+              <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-[var(--card-border)] bg-[var(--header-bg)] shrink-0">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3
+                      id="kpi-detail-title"
+                      className="text-base sm:text-lg font-black text-[var(--foreground)] tracking-tight"
+                    >
+                      {KPI_MODAL_META[activeKpi].title}
+                    </h3>
+                    <span
+                      className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-md border ${KPI_MODAL_META[activeKpi].badgeClass}`}
+                    >
+                      {RANGE_LABELS[range]}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] font-medium mt-0.5">
+                    {KPI_MODAL_META[activeKpi].subtitle}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveKpi(null)}
+                  className="p-2 rounded-xl bg-[var(--subcard-bg)] border border-[var(--card-border)] hover:border-amber-500/50 text-[var(--text-muted)] hover:text-[var(--foreground)] cursor-pointer shrink-0"
+                  aria-label="Close detail view"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Scrollable Content */}
+              <div className="p-5 overflow-y-auto flex-1">
+                {renderKpiModalBody()}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
