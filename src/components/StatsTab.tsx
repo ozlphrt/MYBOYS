@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BarChart3, Gauge, Fuel, Flame, Droplets, Wallet } from 'lucide-react';
 import { LogEntry } from '@/lib/types';
 import {
@@ -13,6 +13,7 @@ import {
 interface StatsTabProps {
   entries: LogEntry[];
   fuelCapacity?: number;
+  boatName?: string;
 }
 
 type TimeRange = '30d' | '90d' | '1y' | 'all';
@@ -39,11 +40,17 @@ function formatHourTick(val: number): string {
 export function StatsTab({
   entries,
   fuelCapacity = FUEL_CAPACITY_LITERS,
+  boatName,
 }: StatsTabProps) {
   const safeCapacity = fuelCapacity > 0 ? fuelCapacity : FUEL_CAPACITY_LITERS;
   const [range, setRange] = useState<TimeRange>('all');
   const [selectedEngineId, setSelectedEngineId] = useState<string | null>(null);
   const [selectedFuelId, setSelectedFuelId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedEngineId(null);
+    setSelectedFuelId(null);
+  }, [boatName]);
 
   const today = getTodayTurkey();
 
@@ -257,7 +264,7 @@ export function StatsTab({
             </div>
             <div>
               <h2 className="text-xl sm:text-2xl font-black text-[var(--foreground)] tracking-tight">
-                Vessel Stats
+                {boatName ? `${boatName} Stats` : 'Vessel Stats'}
               </h2>
               <p className="text-xs text-[var(--text-muted)] font-medium">
                 Engine hours, fuel level & key events over time

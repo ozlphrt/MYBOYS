@@ -218,6 +218,12 @@ export default function AppHome() {
       const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? (process.env.NODE_ENV === 'production' ? '/MYBOYS' : '');
 
       if (!creds.isConfigured) {
+        const demoData = generateDemoBoatDataset(getTodayTurkey());
+        setBoats([DEMO_BOAT]);
+        setBoat(DEMO_BOAT);
+        setSchedules(demoData.schedules);
+        setEntries(demoData.entries);
+        setTasks(demoData.tasks);
         setIsLoading(false);
         return;
       }
@@ -1996,6 +2002,7 @@ export default function AppHome() {
                   <StatsTab
                     entries={entries}
                     fuelCapacity={boat?.fuel_capacity_liters}
+                    boatName={boat?.name}
                   />
                 </main>
               </div>
