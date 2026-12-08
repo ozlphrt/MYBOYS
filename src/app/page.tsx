@@ -774,14 +774,43 @@ export default function AppHome() {
     engineHours: number;
     fuelLeft: number;
   }) => {
+    if (boat?.id === DEMO_BOAT_ID) {
+      const demoSaved: LogEntry = {
+        id: crypto.randomUUID(),
+        boat_id: DEMO_BOAT_ID,
+        created_by: userId || 'demo-owner',
+        kind: 'checkin',
+        event_date: data.eventDate,
+        created_at: new Date().toISOString(),
+        engine_hours: data.engineHours,
+        fuel_left_liters: data.fuelLeft,
+        fuel_added_liters: null,
+        tank_status: 'ok',
+        schedule_id: null,
+        job_name: null,
+        receipt_path: null,
+        author_name: formatOwnerName(userEmail),
+      };
+      setEntries((prev) => [demoSaved, ...prev]);
+      setLedTick((t) => t + 1);
+      return;
+    }
+
     const supabase = createClient();
     const {
       data: { user },
     } = await supabase.auth.getUser();
 
+    if (!user) {
+      throw new Error('Your session expired. Please sign in again.');
+    }
+    if (!boat?.id) {
+      throw new Error('No active vessel selected.');
+    }
+
     const newEntry: Partial<LogEntry> = {
-      boat_id: boat?.id,
-      created_by: user?.id || '00000000-0000-0000-0000-000000000000',
+      boat_id: boat.id,
+      created_by: user.id,
       kind: 'checkin',
       event_date: data.eventDate,
       created_at: new Date().toISOString(),
@@ -797,26 +826,10 @@ export default function AppHome() {
       .single();
 
     if (error) {
-      console.warn('Supabase save error, updating local state:', error.message);
-      // Local fallback for offline/preview
-      const mockSaved: LogEntry = {
-        id: crypto.randomUUID(),
-        boat_id: boat?.id || '00000000-0000-0000-0000-000000000001',
-        created_by: user?.id || 'demo-user',
-        kind: 'checkin',
-        event_date: data.eventDate,
-        created_at: new Date().toISOString(),
-        engine_hours: data.engineHours,
-        fuel_left_liters: data.fuelLeft,
-        fuel_added_liters: null,
-        tank_status: null,
-        schedule_id: null,
-        job_name: null,
-        receipt_path: null,
-        author_name: formatOwnerName(userEmail),
-      };
-      setEntries((prev) => [mockSaved, ...prev]);
-    } else if (saved) {
+      throw new Error(`Could not save check-out: ${error.message}`);
+    }
+
+    if (saved) {
       setEntries((prev) => [
         { ...(saved as LogEntry), author_name: formatOwnerName(userEmail) },
         ...prev,
@@ -830,48 +843,82 @@ export default function AppHome() {
     eventDate: string;
     litersAdded: number;
     fuelLeftAfter: number;
+    cost?: number | null;
   }) => {
-    const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    const newEntry: Partial<LogEntry> = {
-      boat_id: boat?.id,
-      created_by: user?.id || '00000000-0000-0000-0000-000000000000',
-      kind: 'refill',
-      event_date: data.eventDate,
-      created_at: new Date().toISOString(),
-      fuel_added_liters: data.litersAdded,
-      fuel_left_liters: data.fuelLeftAfter,
-    };
-
-    const { data: saved, error } = await supabase
-      .from('log_entries')
-      .insert(newEntry as any)
-      .select('*, items:maintenance_items(*)')
-      .single();
-
-    if (error) {
-      console.warn('Supabase refill error, local fallback:', error.message);
-      const mockSaved: LogEntry = {
+    if (boat?.id === DEMO_BOAT_ID) {
+      const demoSaved: LogEntry = {
         id: crypto.randomUUID(),
-        boat_id: boat?.id || '00000000-0000-0000-0000-000000000001',
-        created_by: user?.id || 'demo-user',
+        boat_id: DEMO_BOAT_ID,
+        created_by: userId || 'demo-owner',
         kind: 'refill',
         event_date: data.eventDate,
         created_at: new Date().toISOString(),
         engine_hours: null,
         fuel_left_liters: data.fuelLeftAfter,
         fuel_added_liters: data.litersAdded,
+        cost: data.cost ?? null,
         tank_status: null,
         schedule_id: null,
         job_name: null,
         receipt_path: null,
         author_name: formatOwnerName(userEmail),
       };
-      setEntries((prev) => [mockSaved, ...prev]);
-    } else if (saved) {
+      setEntries((prev) => [demoSaved, ...prev]);
+      setLedTick((t) => t + 1);
+      return;
+    }
+
+    const supabase = createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      throw new Error('Your session expired. Please sign in again.');
+    }
+    if (!boat?.id) {
+      throw new Error('No active vessel selected.');
+    }
+
+    const basePayload: Partial<LogEntry> = {
+      boat_id: boat.id,
+      created_by: user.id,
+      kind: 'refill',
+      event_date: data.eventDate,
+      created_at: new Date().toISOString(),
+      fuel_added_liters: data.litersAdded,
+      fuel_left_liters: data.fuelLeftAfter,
+      ...(data.cost !== null && data.cost !== undefined ? { cost: data.cost } : {}),
+    };
+
+    let { data: saved, error } = await supabase
+      .from('log_entries')
+      .insert(basePayload as any)
+      .select('*, items:maintenance_items(*)')
+      .single();
+
+    if (
+      error &&
+      data.cost !== null &&
+      data.cost !== undefined &&
+      error.message.toLowerCase().includes('cost')
+    ) {
+      const retryPayload = { ...basePayload };
+      delete retryPayload.cost;
+      const retryRes = await supabase
+        .from('log_entries')
+        .insert(retryPayload as any)
+        .select('*, items:maintenance_items(*)')
+        .single();
+      saved = retryRes.data;
+      error = retryRes.error;
+    }
+
+    if (error) {
+      throw new Error(`Could not save fuel refill: ${error.message}`);
+    }
+
+    if (saved) {
       setEntries((prev) => [
         { ...(saved as LogEntry), author_name: formatOwnerName(userEmail) },
         ...prev,
@@ -882,14 +929,43 @@ export default function AppHome() {
   };
 
   const handleSavePumpout = async (data: { eventDate: string }) => {
+    if (boat?.id === DEMO_BOAT_ID) {
+      const demoSaved: LogEntry = {
+        id: crypto.randomUUID(),
+        boat_id: DEMO_BOAT_ID,
+        created_by: userId || 'demo-owner',
+        kind: 'pumpout',
+        event_date: data.eventDate,
+        created_at: new Date().toISOString(),
+        engine_hours: null,
+        fuel_left_liters: null,
+        fuel_added_liters: null,
+        tank_status: 'ok',
+        schedule_id: null,
+        job_name: null,
+        receipt_path: null,
+        author_name: formatOwnerName(userEmail),
+      };
+      setEntries((prev) => [demoSaved, ...prev]);
+      setLedTick((t) => t + 1);
+      return;
+    }
+
     const supabase = createClient();
     const {
       data: { user },
     } = await supabase.auth.getUser();
 
+    if (!user) {
+      throw new Error('Your session expired. Please sign in again.');
+    }
+    if (!boat?.id) {
+      throw new Error('No active vessel selected.');
+    }
+
     const newEntry: Partial<LogEntry> = {
-      boat_id: boat?.id,
-      created_by: user?.id || '00000000-0000-0000-0000-000000000000',
+      boat_id: boat.id,
+      created_by: user.id,
       kind: 'pumpout',
       event_date: data.eventDate,
       created_at: new Date().toISOString(),
@@ -903,25 +979,10 @@ export default function AppHome() {
       .single();
 
     if (error) {
-      console.warn('Supabase pumpout error, local fallback:', error.message);
-      const mockSaved: LogEntry = {
-        id: crypto.randomUUID(),
-        boat_id: boat?.id || '00000000-0000-0000-0000-000000000001',
-        created_by: user?.id || 'demo-user',
-        kind: 'pumpout',
-        event_date: data.eventDate,
-        created_at: new Date().toISOString(),
-        engine_hours: null,
-        fuel_left_liters: null,
-        fuel_added_liters: null,
-        tank_status: 'ok',
-        schedule_id: null,
-        job_name: null,
-        receipt_path: null,
-        author_name: formatOwnerName(userEmail),
-      };
-      setEntries((prev) => [mockSaved, ...prev]);
-    } else if (saved) {
+      throw new Error(`Could not save pump-out: ${error.message}`);
+    }
+
+    if (saved) {
       setEntries((prev) => [
         { ...(saved as LogEntry), author_name: formatOwnerName(userEmail) },
         ...prev,

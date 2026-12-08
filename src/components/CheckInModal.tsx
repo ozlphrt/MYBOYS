@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Calendar, Gauge, Fuel, CheckCircle2, AlertCircle } from 'lucide-react';
 import { getTodayTurkey, FUEL_CAPACITY_LITERS } from '@/lib/calculations';
 import { DatePicker } from './DatePicker';
@@ -32,6 +32,15 @@ export function CheckInModal({
   const [fuelLeft, setFuelLeft] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setRideDate(getTodayTurkey());
+      setEngineHours('');
+      setFuelLeft('');
+      setErrorMessage(null);
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -109,7 +118,7 @@ export function CheckInModal({
         </div>
 
         {/* Scrollable Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3.5">
+        <form onSubmit={handleSubmit} noValidate className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3.5">
           {errorMessage && (
             <div className="p-4 rounded-2xl bg-rose-950/40 border border-rose-500/40 text-rose-200 text-sm flex items-start gap-2.5 shadow-md">
               <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
@@ -184,7 +193,8 @@ export function CheckInModal({
             </div>
             <input
               type="number"
-              step="0.1"
+              step="any"
+              inputMode="decimal"
               required
               placeholder="e.g. 750.5"
               value={engineHours}
@@ -215,6 +225,8 @@ export function CheckInModal({
             </div>
             <input
               type="number"
+              step="any"
+              inputMode="decimal"
               min="0"
               max={fuelCapacity}
               required

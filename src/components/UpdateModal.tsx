@@ -92,12 +92,19 @@ export function UpdateModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Sync default tab and generate fresh entry ID on open
+  // Sync default tab, fresh dates, and reset refill inputs on open
   useEffect(() => {
     if (isOpen) {
+      const today = getTodayTurkey();
       setActiveTab(defaultTab);
       setMaintEntryId(crypto.randomUUID());
       setErrorMessage(null);
+      setRefillDate(today);
+      setPumpoutDate(today);
+      setMaintDate(today);
+      setLitersAdded('');
+      setFuelLeftAfter('');
+      setFuelCost('');
 
       if (initialMaintenanceJob) {
         setActiveTab('maintenance');
@@ -363,7 +370,7 @@ export function UpdateModal({
 
         {/* REFILL TAB */}
         {activeTab === 'refill' && (
-          <form onSubmit={handleRefillSubmit} className="mt-4 space-y-4">
+          <form onSubmit={handleRefillSubmit} noValidate className="mt-4 space-y-4">
             <div>
               <label className="block text-sm sm:text-base font-extrabold uppercase tracking-wider text-[var(--foreground)] mb-2 flex items-center gap-2">
                 <Calendar className="w-4 h-4 text-amber-500" />
@@ -390,7 +397,8 @@ export function UpdateModal({
               </div>
               <input
                 type="number"
-                step="0.5"
+                step="any"
+                inputMode="decimal"
                 min="0.1"
                 max={fuelCapacity}
                 required
@@ -408,7 +416,8 @@ export function UpdateModal({
               </label>
               <input
                 type="number"
-                step="0.5"
+                step="any"
+                inputMode="decimal"
                 min="0"
                 max={fuelCapacity}
                 required
@@ -436,7 +445,8 @@ export function UpdateModal({
               </div>
               <input
                 type="number"
-                step="1"
+                step="any"
+                inputMode="decimal"
                 min="0"
                 placeholder="e.g. 4200"
                 value={fuelCost}
@@ -477,7 +487,7 @@ export function UpdateModal({
 
         {/* PUMP-OUT TAB */}
         {activeTab === 'pumpout' && (
-          <form onSubmit={handlePumpoutSubmit} className="mt-4 space-y-4">
+          <form onSubmit={handlePumpoutSubmit} noValidate className="mt-4 space-y-4">
             <div className="p-4 rounded-2xl bg-blue-500/10 border border-blue-500/30 text-xs sm:text-sm text-[var(--foreground)]">
               Recording a pump-out marks the sanitation tank as <strong>OK</strong> and restarts the 20-day countdown from the chosen event date.
             </div>
@@ -526,7 +536,7 @@ export function UpdateModal({
 
         {/* MAINTENANCE TAB */}
         {activeTab === 'maintenance' && (
-          <form onSubmit={handleMaintenanceSubmit} className="mt-4 space-y-4">
+          <form onSubmit={handleMaintenanceSubmit} noValidate className="mt-4 space-y-4">
             <div>
               <label className="block text-sm sm:text-base font-extrabold uppercase tracking-wider text-[var(--foreground)] mb-2 flex items-center gap-2">
                 <Calendar className="w-4 h-4 text-amber-500" />
@@ -596,7 +606,8 @@ export function UpdateModal({
               </div>
               <input
                 type="number"
-                step="0.1"
+                step="any"
+                inputMode="decimal"
                 min="0"
                 required={isHourSchedule}
                 placeholder={isHourSchedule ? 'Required for hour schedules' : 'Optional'}
@@ -662,7 +673,8 @@ export function UpdateModal({
               </label>
               <input
                 type="number"
-                step="1"
+                step="any"
+                inputMode="decimal"
                 min="0"
                 placeholder="e.g. 8500"
                 value={maintCost}
