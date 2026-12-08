@@ -9,6 +9,7 @@ import {
   Flame,
   Droplets,
   Wallet,
+  Trophy,
   Wrench,
   CalendarRange,
   CalendarDays,
@@ -34,7 +35,7 @@ interface StatsTabProps {
 type TimeRange = '30d' | '90d' | '1y' | 'all';
 type MonthlyMetric = 'hours' | 'fuel' | 'spend';
 type DisplayKind = LogEntryKind | 'task';
-type KpiDetailKind = 'hours' | 'burn' | 'refills' | 'spend' | 'care';
+type KpiDetailKind = 'hours' | 'burn' | 'refills' | 'spend' | 'longest' | 'care';
 
 function isTaskEntry(entry: LogEntry): boolean {
   return (
@@ -122,6 +123,11 @@ const KPI_MODAL_META: Record<
     subtitle: 'Fuel & maintenance expenses recorded',
     badgeClass: 'bg-violet-500/15 text-violet-400 border-violet-500/30',
   },
+  longest: {
+    title: 'Trips & Duration',
+    subtitle: 'Check-out trips on calendar & ranked by duration',
+    badgeClass: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
+  },
   care: {
     title: 'Care, Pump-outs & Tasks',
     subtitle: 'Sanitation cycles, services & onboard tasks',
@@ -156,6 +162,7 @@ export function StatsTab({
   const [selectedMonthKey, setSelectedMonthKey] = useState<string | null>(null);
   const [activeKpi, setActiveKpi] = useState<KpiDetailKind | null>(null);
   const [hoursModalView, setHoursModalView] = useState<'calendar' | 'list'>('calendar');
+  const [longestModalView, setLongestModalView] = useState<'calendar' | 'ranked'>('calendar');
   const [calYear, setCalYear] = useState<number>(() => new Date().getFullYear());
   const [calMonth, setCalMonth] = useState<number>(() => new Date().getMonth());
   const [calSelectedDate, setCalSelectedDate] = useState<string>(() => getTodayTurkey());
@@ -292,18 +299,29 @@ export function StatsTab({
 
     // Trip deltas (only check-outs with a prior check-out reading)
     const tripDeltas = checkins
-      .map((entry) => tripDeltaById.get(entry.id) ?? null)
-      .filter((delta): delta is number => delta !== null && delta > 0);
+      .map((entry) => ({
+        entry,
+        prevHours: prevHoursById.get(entry.id) ?? null,
+        delta: tripDeltaById.get(entry.id) ?? null,
+      }))
+      .filter(
+        (
+          item
+        ): item is { entry: LogEntry; prevHours: number | null; delta: number } =>
+          item.delta !== null && item.delta > 0
+      );
 
-    const sumTripHours = tripDeltas.reduce((sum, delta) => sum + delta, 0);
+    const sumTripHours = tripDeltas.reduce((sum, t) => sum + t.delta, 0);
     const avgTripHours =
       tripDeltas.length > 0
         ? Number((sumTripHours / tripDeltas.length).toFixed(2))
         : null;
-    const longestTripHours =
-      tripDeltas.length > 0 ? Math.max(...tripDeltas) : null;
-    const shortestTripHours =
-      tripDeltas.length > 0 ? Math.min(...tripDeltas) : null;
+    const tripsRanked = [...tripDeltas].sort((a, b) => b.delta - a.delta);
+    const longestTrip = tripsRanked[0] ?? null;
+    const shortestTrip =
+      tripsRanked.length > 0 ? tripsRanked[tripsRanked.length - 1] : null;
+    const longestTripHours = longestTrip?.delta ?? null;
+    const shortestTripHours = shortestTrip?.delta ?? null;
 
     // Fuel totals & unit price
     const totalRefilled = refills.reduce(
@@ -522,6 +540,9 @@ export function StatsTab({
       checkinsNewest: [...checkins].reverse(),
       checkinCount: checkins.length,
       avgTripHours,
+      tripsRanked,
+      longestTrip,
+      shortestTrip,
       longestTripHours,
       shortestTripHours,
       avgBurn,
@@ -553,6 +574,7 @@ export function StatsTab({
     filteredEntries,
     engineSeries,
     tripDeltaById,
+    prevHoursById,
     sortedAll,
     safeCapacity,
   ]);
@@ -869,7 +891,7 @@ export function StatsTab({
   }, [analytics.checkinsNewest, tripDeltaById, prevHoursById]);
 
   useEffect(() => {
-    if (activeKpi === 'hours') {
+    if (activeKpi === 'hours' || activeKpi === 'longest') {
       const initialStr = analytics.checkinsNewest[0]?.event_date || today;
       const d = new Date(`${initialStr}T12:00:00Z`);
       setCalSelectedDate(initialStr);
@@ -887,42 +909,211 @@ export function StatsTab({
     analytics.serviceCount +
     analytics.taskCount;
 
+  const renderTripsCalendarSection = () => {
+    const daysInCalMonth = new Date(calYear, calMonth + 1, 0).getDate();
+    const firstDayIdx = new Date(calYear, calMonth, 1).getDay();
+    const mondayFirstIdx = (firstDayIdx + 6) % 7;
+    const monthPrefix = `${calYear}-${String(calMonth + 1).padStart(2, '0')}`;
+    let monthHours = 0;
+    let monthTrips = 0;
+    checkinsByDate.forEach((dayData, dateKey) => {
+      if (dateKey.startsWith(monthPrefix)) {
+        monthHours = Number((monthHours + dayData.totalHours).toFixed(2));
+        monthTrips += dayData.items.length;
+      }
+    });
+    const selectedDayData = checkinsByDate.get(calSelectedDate) ?? null;
+
+    const handlePrevCalMonth = () => {
+      if (calMonth === 0) {
+        setCalMonth(11);
+        setCalYear((y) => y - 1);
+      } else {
+        setCalMonth((m) => m - 1);
+      }
+    };
+
+    const handleNextCalMonth = () => {
+      if (calMonth === 11) {
+        setCalMonth(0);
+        setCalYear((y) => y + 1);
+      } else {
+        setCalMonth((m) => m + 1);
+      }
+    };
+
+    return (
+      <div className="space-y-3">
+        {/* Month Navigator Card */}
+        <div className="rounded-2xl p-3 bg-black/15 dark:bg-white/5 border border-[var(--card-border)] space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={handlePrevCalMonth}
+              className="p-1.5 rounded-lg bg-black/20 dark:bg-white/5 border border-[var(--card-border)] hover:border-amber-500/50 text-[var(--foreground)] cursor-pointer"
+              aria-label="Previous month"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+
+            <div className="text-center">
+              <div className="text-sm font-black text-[var(--foreground)] tracking-tight">
+                {MONTH_NAMES[calMonth]} {calYear}
+              </div>
+              <div className="text-[10px] font-mono font-bold text-emerald-500">
+                {monthHours > 0
+                  ? `+${monthHours.toFixed(2)} h · ${monthTrips} trip${monthTrips === 1 ? '' : 's'}`
+                  : monthTrips > 0
+                  ? `${monthTrips} check-out${monthTrips === 1 ? '' : 's'}`
+                  : 'No check-outs this month'}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleNextCalMonth}
+              className="p-1.5 rounded-lg bg-black/20 dark:bg-white/5 border border-[var(--card-border)] hover:border-amber-500/50 text-[var(--foreground)] cursor-pointer"
+              aria-label="Next month"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Weekday Headers */}
+          <div className="grid grid-cols-7 gap-1 text-center">
+            {DAYS_OF_WEEK.map((d) => (
+              <div
+                key={d}
+                className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-muted)] py-0.5"
+              >
+                {d}
+              </div>
+            ))}
+          </div>
+
+          {/* Calendar Day Grid */}
+          <div className="grid grid-cols-7 gap-1">
+            {Array.from({ length: mondayFirstIdx }).map((_, i) => (
+              <div key={`cal-empty-${i}`} className="h-12" />
+            ))}
+
+            {Array.from({ length: daysInCalMonth }).map((_, idx) => {
+              const dayNum = idx + 1;
+              const mm = String(calMonth + 1).padStart(2, '0');
+              const dd = String(dayNum).padStart(2, '0');
+              const dateStr = `${calYear}-${mm}-${dd}`;
+              const dayInfo = checkinsByDate.get(dateStr) ?? null;
+              const isSelected = calSelectedDate === dateStr;
+              const isToday = dateStr === today;
+              const ratio =
+                dayInfo && maxDayHours > 0
+                  ? dayInfo.totalHours / maxDayHours
+                  : 0;
+              const heatClass = !dayInfo
+                ? isToday
+                  ? 'bg-[var(--subcard-bg)] border-amber-500/50 text-amber-600 dark:text-amber-400 font-black'
+                  : 'border-transparent text-[var(--text-muted)] hover:bg-black/10 dark:hover:bg-white/5 font-medium'
+                : ratio >= 0.65
+                ? 'bg-emerald-200/80 dark:bg-emerald-500/30 border-emerald-500 dark:border-emerald-400/70 text-emerald-950 dark:text-emerald-200 font-black'
+                : ratio > 0
+                ? 'bg-emerald-100/80 dark:bg-emerald-500/15 border-emerald-400 dark:border-emerald-500/40 text-emerald-900 dark:text-emerald-300 font-extrabold'
+                : 'bg-sky-100/80 dark:bg-sky-500/15 border-sky-400 dark:border-sky-500/40 text-sky-900 dark:text-sky-300 font-extrabold';
+
+              return (
+                <button
+                  key={dateStr}
+                  type="button"
+                  onClick={() => setCalSelectedDate(dateStr)}
+                  className={`h-12 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer border ${
+                    isSelected
+                      ? 'helm-btn-gold text-[#05080e] font-black'
+                      : heatClass
+                  }`}
+                >
+                  <span className="text-xs leading-none">{dayNum}</span>
+                  {dayInfo && (
+                    <span
+                      className={`text-[9px] font-mono leading-none ${
+                        isSelected
+                          ? 'text-[#05080e] font-black'
+                          : dayInfo.totalHours > 0
+                          ? 'text-emerald-700 dark:text-emerald-400 font-bold'
+                          : 'text-sky-700 dark:text-sky-400 font-bold'
+                      }`}
+                    >
+                      {dayInfo.totalHours > 0
+                        ? `${dayInfo.totalHours.toFixed(1)}h`
+                        : 'base'}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Selected Day Trips */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-xs px-0.5">
+            <span className="font-black text-[var(--foreground)]">
+              {formatTurkishDate(calSelectedDate)}
+            </span>
+            <span className="font-mono font-bold text-emerald-500">
+              {selectedDayData
+                ? selectedDayData.totalHours > 0
+                  ? `+${selectedDayData.totalHours.toFixed(2)} h`
+                  : `${selectedDayData.items.length} baseline`
+                : '0 trips'}
+            </span>
+          </div>
+
+          {!selectedDayData ? (
+            <div className="rounded-xl p-4 bg-black/15 dark:bg-white/5 border border-[var(--card-border)] text-center text-xs text-[var(--text-muted)]">
+              No check-outs recorded on {formatTurkishDate(calSelectedDate)}.
+            </div>
+          ) : (
+            selectedDayData.items.map(({ entry, prevHours, delta }) => (
+              <div
+                key={entry.id}
+                className="rounded-xl p-3 bg-black/15 dark:bg-white/5 border border-emerald-500/25 flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-mono font-extrabold text-[var(--foreground)]">
+                    {prevHours !== null && entry.engine_hours !== null
+                      ? `${prevHours.toFixed(2)} h → ${Number(entry.engine_hours).toFixed(2)} h`
+                      : entry.engine_hours !== null
+                      ? `Meter: ${Number(entry.engine_hours).toFixed(2)} h`
+                      : 'Check-out'}
+                  </div>
+                  <div className="text-[11px] text-[var(--text-muted)] font-medium mt-0.5">
+                    {entry.fuel_left_liters !== null
+                      ? `Fuel Left: ${Math.round(Number(entry.fuel_left_liters))} L`
+                      : 'Check-out reading'}
+                  </div>
+                </div>
+                <span
+                  className={`text-xs font-black font-mono px-2 py-1 rounded-lg border shrink-0 ${
+                    delta !== null && delta > 0
+                      ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30'
+                      : 'bg-black/20 dark:bg-white/5 text-[var(--text-muted)] border-[var(--card-border)]'
+                  }`}
+                >
+                  {delta !== null && delta > 0
+                    ? `+${delta.toFixed(2)} h`
+                    : 'Baseline'}
+                </span>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    );
+  };
+
   const renderKpiModalBody = () => {
     if (!activeKpi) return null;
 
     if (activeKpi === 'hours') {
-      const daysInCalMonth = new Date(calYear, calMonth + 1, 0).getDate();
-      const firstDayIdx = new Date(calYear, calMonth, 1).getDay();
-      const mondayFirstIdx = (firstDayIdx + 6) % 7;
-      const monthPrefix = `${calYear}-${String(calMonth + 1).padStart(2, '0')}`;
-      let monthHours = 0;
-      let monthTrips = 0;
-      checkinsByDate.forEach((dayData, dateKey) => {
-        if (dateKey.startsWith(monthPrefix)) {
-          monthHours = Number((monthHours + dayData.totalHours).toFixed(2));
-          monthTrips += dayData.items.length;
-        }
-      });
-      const selectedDayData = checkinsByDate.get(calSelectedDate) ?? null;
-
-      const handlePrevCalMonth = () => {
-        if (calMonth === 0) {
-          setCalMonth(11);
-          setCalYear((y) => y - 1);
-        } else {
-          setCalMonth((m) => m - 1);
-        }
-      };
-
-      const handleNextCalMonth = () => {
-        if (calMonth === 11) {
-          setCalMonth(0);
-          setCalYear((y) => y + 1);
-        } else {
-          setCalMonth((m) => m + 1);
-        }
-      };
-
       return (
         <div className="space-y-4">
           {/* Top 3-Tile Summary Strip + Meter Span */}
@@ -1009,170 +1200,7 @@ export function StatsTab({
           </div>
 
           {hoursModalView === 'calendar' ? (
-            <div className="space-y-3">
-              {/* Month Navigator Card */}
-              <div className="rounded-2xl p-3 bg-black/15 dark:bg-white/5 border border-[var(--card-border)] space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={handlePrevCalMonth}
-                    className="p-1.5 rounded-lg bg-black/20 dark:bg-white/5 border border-[var(--card-border)] hover:border-amber-500/50 text-[var(--foreground)] cursor-pointer"
-                    aria-label="Previous month"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-
-                  <div className="text-center">
-                    <div className="text-sm font-black text-[var(--foreground)] tracking-tight">
-                      {MONTH_NAMES[calMonth]} {calYear}
-                    </div>
-                    <div className="text-[10px] font-mono font-bold text-emerald-500">
-                      {monthHours > 0
-                        ? `+${monthHours.toFixed(2)} h · ${monthTrips} trip${monthTrips === 1 ? '' : 's'}`
-                        : monthTrips > 0
-                        ? `${monthTrips} check-out${monthTrips === 1 ? '' : 's'}`
-                        : 'No check-outs this month'}
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleNextCalMonth}
-                    className="p-1.5 rounded-lg bg-black/20 dark:bg-white/5 border border-[var(--card-border)] hover:border-amber-500/50 text-[var(--foreground)] cursor-pointer"
-                    aria-label="Next month"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* Weekday Headers */}
-                <div className="grid grid-cols-7 gap-1 text-center">
-                  {DAYS_OF_WEEK.map((d) => (
-                    <div
-                      key={d}
-                      className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-muted)] py-0.5"
-                    >
-                      {d}
-                    </div>
-                  ))}
-                </div>
-
-                {/* Calendar Day Grid */}
-                <div className="grid grid-cols-7 gap-1">
-                  {Array.from({ length: mondayFirstIdx }).map((_, i) => (
-                    <div key={`cal-empty-${i}`} className="h-12" />
-                  ))}
-
-                  {Array.from({ length: daysInCalMonth }).map((_, idx) => {
-                    const dayNum = idx + 1;
-                    const mm = String(calMonth + 1).padStart(2, '0');
-                    const dd = String(dayNum).padStart(2, '0');
-                    const dateStr = `${calYear}-${mm}-${dd}`;
-                    const dayInfo = checkinsByDate.get(dateStr) ?? null;
-                    const isSelected = calSelectedDate === dateStr;
-                    const isToday = dateStr === today;
-                    const ratio =
-                      dayInfo && maxDayHours > 0
-                        ? dayInfo.totalHours / maxDayHours
-                        : 0;
-                    const heatClass = !dayInfo
-                      ? isToday
-                        ? 'bg-[var(--subcard-bg)] border-amber-500/50 text-amber-600 dark:text-amber-400 font-black'
-                        : 'border-transparent text-[var(--text-muted)] hover:bg-black/10 dark:hover:bg-white/5 font-medium'
-                      : ratio >= 0.65
-                      ? 'bg-emerald-200/80 dark:bg-emerald-500/30 border-emerald-500 dark:border-emerald-400/70 text-emerald-950 dark:text-emerald-200 font-black'
-                      : ratio > 0
-                      ? 'bg-emerald-100/80 dark:bg-emerald-500/15 border-emerald-400 dark:border-emerald-500/40 text-emerald-900 dark:text-emerald-300 font-extrabold'
-                      : 'bg-sky-100/80 dark:bg-sky-500/15 border-sky-400 dark:border-sky-500/40 text-sky-900 dark:text-sky-300 font-extrabold';
-
-                    return (
-                      <button
-                        key={dateStr}
-                        type="button"
-                        onClick={() => setCalSelectedDate(dateStr)}
-                        className={`h-12 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer border ${
-                          isSelected
-                            ? 'helm-btn-gold text-[#05080e] font-black'
-                            : heatClass
-                        }`}
-                      >
-                        <span className="text-xs leading-none">{dayNum}</span>
-                        {dayInfo && (
-                          <span
-                            className={`text-[9px] font-mono leading-none ${
-                              isSelected
-                                ? 'text-[#05080e] font-black'
-                                : dayInfo.totalHours > 0
-                                ? 'text-emerald-700 dark:text-emerald-400 font-bold'
-                                : 'text-sky-700 dark:text-sky-400 font-bold'
-                            }`}
-                          >
-                            {dayInfo.totalHours > 0
-                              ? `${dayInfo.totalHours.toFixed(1)}h`
-                              : 'base'}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Selected Day Trips */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs px-0.5">
-                  <span className="font-black text-[var(--foreground)]">
-                    {formatTurkishDate(calSelectedDate)}
-                  </span>
-                  <span className="font-mono font-bold text-emerald-500">
-                    {selectedDayData
-                      ? selectedDayData.totalHours > 0
-                        ? `+${selectedDayData.totalHours.toFixed(2)} h`
-                        : `${selectedDayData.items.length} baseline`
-                      : '0 trips'}
-                  </span>
-                </div>
-
-                {!selectedDayData ? (
-                  <div className="rounded-xl p-4 bg-black/15 dark:bg-white/5 border border-[var(--card-border)] text-center text-xs text-[var(--text-muted)]">
-                    No check-outs recorded on {formatTurkishDate(calSelectedDate)}.
-                  </div>
-                ) : (
-                  selectedDayData.items.map(({ entry, prevHours, delta }) => (
-                    <div
-                      key={entry.id}
-                      className="rounded-xl p-3 bg-black/15 dark:bg-white/5 border border-emerald-500/25 flex items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-mono font-extrabold text-[var(--foreground)]">
-                          {prevHours !== null && entry.engine_hours !== null
-                            ? `${prevHours.toFixed(2)} h → ${Number(entry.engine_hours).toFixed(2)} h`
-                            : entry.engine_hours !== null
-                            ? `Meter: ${Number(entry.engine_hours).toFixed(2)} h`
-                            : 'Check-out'}
-                        </div>
-                        <div className="text-[11px] text-[var(--text-muted)] font-medium mt-0.5">
-                          {entry.fuel_left_liters !== null
-                            ? `Fuel Left: ${Math.round(Number(entry.fuel_left_liters))} L`
-                            : 'Check-out reading'}
-                        </div>
-                      </div>
-                      <span
-                        className={`text-xs font-black font-mono px-2 py-1 rounded-lg border shrink-0 ${
-                          delta !== null && delta > 0
-                            ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30'
-                            : 'bg-black/20 dark:bg-white/5 text-[var(--text-muted)] border-[var(--card-border)]'
-                        }`}
-                      >
-                        {delta !== null && delta > 0
-                          ? `+${delta.toFixed(2)} h`
-                          : 'Baseline'}
-                      </span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
+            renderTripsCalendarSection()
           ) : (
             <div className="space-y-2">
               {analytics.checkinsNewest.length === 0 ? (
@@ -1216,6 +1244,136 @@ export function StatsTab({
                           ? `+${delta.toFixed(2)} h`
                           : 'Baseline'}
                       </span>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    if (activeKpi === 'longest') {
+      const maxDelta = analytics.longestTrip?.delta ?? 1;
+      return (
+        <div className="space-y-4">
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-xl p-2.5 bg-black/20 dark:bg-white/5 border border-[var(--card-border)]">
+              <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                Longest
+              </div>
+              <div className="text-sm sm:text-base font-black font-mono text-amber-400 mt-0.5">
+                {analytics.longestTripHours !== null
+                  ? `${analytics.longestTripHours.toFixed(2)} h`
+                  : '—'}
+              </div>
+            </div>
+            <div className="rounded-xl p-2.5 bg-black/20 dark:bg-white/5 border border-[var(--card-border)]">
+              <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                Average
+              </div>
+              <div className="text-sm sm:text-base font-black font-mono text-[var(--foreground)] mt-0.5">
+                {analytics.avgTripHours !== null
+                  ? `${analytics.avgTripHours.toFixed(2)} h`
+                  : '—'}
+              </div>
+            </div>
+            <div className="rounded-xl p-2.5 bg-black/20 dark:bg-white/5 border border-[var(--card-border)]">
+              <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                Shortest
+              </div>
+              <div className="text-sm sm:text-base font-black font-mono text-[var(--foreground)] mt-0.5">
+                {analytics.shortestTripHours !== null
+                  ? `${analytics.shortestTripHours.toFixed(2)} h`
+                  : '—'}
+              </div>
+            </div>
+          </div>
+
+          {/* Calendar / Ranked View Toggle */}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+              {analytics.tripsRanked.length} Measured Trip
+              {analytics.tripsRanked.length === 1 ? '' : 's'}
+            </span>
+            <div
+              className="flex items-center p-0.5 rounded-xl bg-black/15 dark:bg-white/5 border border-[var(--card-border)]"
+              role="group"
+              aria-label="Trips detail view mode"
+            >
+              <button
+                type="button"
+                onClick={() => setLongestModalView('calendar')}
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${
+                  longestModalView === 'calendar'
+                    ? 'helm-btn-gold text-[#05080e]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--foreground)]'
+                }`}
+              >
+                <CalendarDays className="w-3.5 h-3.5" />
+                <span>Calendar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setLongestModalView('ranked')}
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${
+                  longestModalView === 'ranked'
+                    ? 'helm-btn-gold text-[#05080e]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--foreground)]'
+                }`}
+              >
+                <Trophy className="w-3.5 h-3.5" />
+                <span>Ranked</span>
+              </button>
+            </div>
+          </div>
+
+          {longestModalView === 'calendar' ? (
+            renderTripsCalendarSection()
+          ) : (
+            <div className="space-y-2">
+              {analytics.tripsRanked.length === 0 ? (
+                <div className="py-6 text-center text-xs text-[var(--text-muted)]">
+                  At least 2 check-outs are required to measure trip durations.
+                </div>
+              ) : (
+                analytics.tripsRanked.map((trip, idx) => {
+                  const pct = Math.max(
+                    6,
+                    Math.round((trip.delta / maxDelta) * 100)
+                  );
+                  return (
+                    <div
+                      key={trip.entry.id}
+                      className="rounded-xl p-3 bg-black/15 dark:bg-white/5 border border-[var(--card-border)] space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-[10px] font-black font-mono px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400">
+                            #{idx + 1}
+                          </span>
+                          <span className="text-xs font-extrabold text-[var(--foreground)] truncate">
+                            {formatTurkishDate(trip.entry.event_date)}
+                          </span>
+                        </div>
+                        <span className="text-sm font-black font-mono text-emerald-500 shrink-0">
+                          +{trip.delta.toFixed(2)} h
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 rounded-full bg-black/25 dark:bg-white/10 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-amber-400"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      {trip.prevHours !== null &&
+                        trip.entry.engine_hours !== null && (
+                          <div className="text-[11px] text-[var(--text-muted)] font-mono">
+                            {trip.prevHours.toFixed(2)} h →{' '}
+                            {Number(trip.entry.engine_hours).toFixed(2)} h
+                          </div>
+                        )}
                     </div>
                   );
                 })
@@ -1812,42 +1970,51 @@ export function StatsTab({
           </div>
         </button>
 
-        {/* 5. Care & Tasks (Full-width) */}
+        {/* 5. Longest Trip */}
+        <button
+          type="button"
+          onClick={() => setActiveKpi('longest')}
+          className="helm-panel rounded-2xl p-3.5 text-left w-full hover:border-amber-500/50 active:scale-[0.98] transition-all cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-1 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+            <span className="flex items-center gap-1.5">
+              <Trophy className="w-3.5 h-3.5 text-amber-400" />
+              <span>Longest Trip</span>
+            </span>
+            <ChevronRight className="w-3.5 h-3.5 opacity-60 group-hover:text-amber-500 group-hover:translate-x-0.5 transition-all shrink-0" />
+          </div>
+          <div className="text-lg sm:text-xl font-black font-mono text-[var(--foreground)] mt-1">
+            {analytics.longestTrip !== null
+              ? `${analytics.longestTrip.delta.toFixed(2)} h`
+              : '—'}
+          </div>
+          <div className="text-[11px] text-[var(--text-muted)] font-medium mt-0.5 truncate">
+            {analytics.longestTrip !== null
+              ? formatTurkishDate(analytics.longestTrip.entry.event_date)
+              : 'Needs 2+ check-outs'}
+          </div>
+        </button>
+
+        {/* 6. Care & Tasks */}
         <button
           type="button"
           onClick={() => setActiveKpi('care')}
-          className="col-span-2 helm-panel rounded-2xl p-3.5 text-left w-full hover:border-amber-500/50 active:scale-[0.98] transition-all cursor-pointer group flex items-center justify-between gap-3"
+          className="helm-panel rounded-2xl p-3.5 text-left w-full hover:border-amber-500/50 active:scale-[0.98] transition-all cursor-pointer group"
         >
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+          <div className="flex items-center justify-between gap-1 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+            <span className="flex items-center gap-1.5">
               <Wrench className="w-3.5 h-3.5 text-sky-400" />
               <span>Care & Tasks</span>
-            </div>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-lg sm:text-xl font-black font-mono text-[var(--foreground)]">
-                {analytics.careTotal > 0 ? analytics.careTotal : '—'}
-              </span>
-              {analytics.avgPumpoutDays !== null && (
-                <span className="text-[11px] font-semibold text-sky-400 truncate">
-                  Pump-out ~{analytics.avgPumpoutDays}d
-                </span>
-              )}
-            </div>
+            </span>
+            <ChevronRight className="w-3.5 h-3.5 opacity-60 group-hover:text-amber-500 group-hover:translate-x-0.5 transition-all shrink-0" />
           </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="flex flex-wrap items-center justify-end gap-1.5 text-[11px] font-bold">
-              <span className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-400 border border-sky-500/25 font-mono">
-                {analytics.pumpoutCount}p
-              </span>
-              <span className="px-2 py-0.5 rounded-md bg-violet-500/15 text-violet-400 border border-violet-500/25 font-mono">
-                {analytics.serviceCount}s
-              </span>
-              <span className="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-400 border border-rose-500/25 font-mono">
-                {analytics.taskCount}t
-              </span>
-            </div>
-            <ChevronRight className="w-4 h-4 opacity-60 group-hover:text-amber-500 group-hover:translate-x-0.5 transition-all shrink-0" />
+          <div className="text-lg sm:text-xl font-black font-mono text-[var(--foreground)] mt-1">
+            {analytics.careTotal > 0 ? analytics.careTotal : '—'}
+          </div>
+          <div className="text-[11px] text-[var(--text-muted)] font-medium mt-0.5 truncate">
+            {analytics.avgPumpoutDays !== null
+              ? `Pump-out ~${analytics.avgPumpoutDays}d · ${analytics.serviceCount}s · ${analytics.taskCount}t`
+              : `${analytics.pumpoutCount}p · ${analytics.serviceCount}s · ${analytics.taskCount}t`}
           </div>
         </button>
       </section>
