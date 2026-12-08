@@ -10,7 +10,6 @@ import {
   Wallet,
   Trophy,
   Wrench,
-  Users,
   CalendarRange,
   PieChart,
 } from 'lucide-react';
@@ -406,79 +405,6 @@ export function StatsTab({
     );
   }, [monthlySeries, selectedMonthKey]);
 
-  // Co-Owner / Crew Activity Breakdown
-  const ownerBreakdown = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        name: string;
-        hours: number;
-        trips: number;
-        fuel: number;
-        spend: number;
-        care: number;
-        totalEntries: number;
-      }
-    >();
-
-    for (const entry of filteredEntries) {
-      const name =
-        formatOwnerName(entry.author_name || entry.author_email) || 'Crew';
-      const bucket = map.get(name) ?? {
-        name,
-        hours: 0,
-        trips: 0,
-        fuel: 0,
-        spend: 0,
-        care: 0,
-        totalEntries: 0,
-      };
-      bucket.totalEntries += 1;
-
-      if (entry.kind === 'checkin') {
-        bucket.trips += 1;
-        const delta = tripDeltaById.get(entry.id);
-        if (delta !== undefined && delta > 0) {
-          bucket.hours = Number((bucket.hours + delta).toFixed(2));
-        }
-      } else if (entry.kind === 'refill') {
-        bucket.fuel += Number(entry.fuel_added_liters) || 0;
-      } else {
-        bucket.care += 1;
-      }
-
-      if (entry.cost) {
-        bucket.spend += Number(entry.cost);
-      }
-
-      map.set(name, bucket);
-    }
-
-    const list = Array.from(map.values())
-      .map((item) => ({
-        ...item,
-        fuel: Math.round(item.fuel),
-        spend: Math.round(item.spend),
-      }))
-      .sort((a, b) => {
-        if (b.hours !== a.hours) return b.hours - a.hours;
-        return b.totalEntries - a.totalEntries;
-      });
-
-    const totalOwnerHours = list.reduce((s, i) => s + i.hours, 0);
-    const totalOwnerEntries = list.reduce((s, i) => s + i.totalEntries, 0);
-
-    return list.map((item) => ({
-      ...item,
-      sharePercent:
-        totalOwnerHours > 0
-          ? Math.round((item.hours / totalOwnerHours) * 100)
-          : totalOwnerEntries > 0
-          ? Math.round((item.totalEntries / totalOwnerEntries) * 100)
-          : 0,
-    }));
-  }, [filteredEntries, tripDeltaById]);
-
   // SVG Layout Constants
   const W = 360;
   const H = 190;
@@ -615,7 +541,7 @@ export function StatsTab({
                 {boatName ? `${boatName} Stats` : 'Vessel Stats'}
               </h2>
               <p className="text-xs text-[var(--text-muted)] font-medium">
-                Engine hours, fuel analytics, crew & spend breakdown
+                Engine hours, fuel analytics & spend breakdown
               </p>
             </div>
           </div>
@@ -1269,97 +1195,7 @@ export function StatsTab({
         )}
       </section>
 
-      {/* SECTION 4: CO-OWNER / CREW ACTIVITY */}
-      <section
-        className="helm-panel rounded-2xl p-4 space-y-3"
-        aria-label="Co-Owner Activity"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-sky-400" />
-            <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-[var(--foreground)]">
-              Crew & Co-Owner Activity
-            </h3>
-          </div>
-          <span className="text-[11px] font-semibold text-[var(--text-muted)]">
-            {ownerBreakdown.length} active
-          </span>
-        </div>
-
-        {ownerBreakdown.length === 0 ? (
-          <div className="py-6 text-center text-xs text-[var(--text-muted)] font-medium">
-            No crew activity recorded in this period.
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {ownerBreakdown.map((owner) => (
-              <div
-                key={owner.name}
-                className="rounded-xl p-3 bg-black/15 dark:bg-white/5 border border-[var(--card-border)] space-y-2"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-extrabold text-[var(--foreground)] truncate">
-                    {owner.name}
-                  </span>
-                  <div className="flex items-center gap-2 shrink-0 text-xs font-mono font-black">
-                    {owner.hours > 0 && (
-                      <span className="text-emerald-500">
-                        +{owner.hours.toFixed(2)} h
-                      </span>
-                    )}
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-black/20 dark:bg-white/10 text-[var(--text-muted)]">
-                      {owner.sharePercent}%
-                    </span>
-                  </div>
-                </div>
-
-                {/* Proportional Share Bar */}
-                <div className="w-full h-1.5 rounded-full bg-black/25 dark:bg-white/10 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-sky-400 transition-all duration-300"
-                    style={{ width: `${Math.max(4, owner.sharePercent)}%` }}
-                  />
-                </div>
-
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold text-[var(--text-muted)]">
-                  <span>
-                    <strong className="text-[var(--foreground)] font-mono">
-                      {owner.trips}
-                    </strong>{' '}
-                    trip{owner.trips === 1 ? '' : 's'}
-                  </span>
-                  {owner.fuel > 0 && (
-                    <span>
-                      <strong className="text-amber-500 font-mono">
-                        {owner.fuel} L
-                      </strong>{' '}
-                      refilled
-                    </span>
-                  )}
-                  {owner.spend > 0 && (
-                    <span>
-                      <strong className="text-violet-400 font-mono">
-                        ₺{owner.spend.toLocaleString('tr-TR')}
-                      </strong>{' '}
-                      spent
-                    </span>
-                  )}
-                  {owner.care > 0 && (
-                    <span>
-                      <strong className="text-sky-400 font-mono">
-                        {owner.care}
-                      </strong>{' '}
-                      care/task
-                    </span>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* SECTION 5: EXPENSE SPLIT & ACTIVITY MIX */}
+      {/* SECTION 4: EXPENSE SPLIT & ACTIVITY MIX */}
       <section className="space-y-4" aria-label="Expense Split and Activity Mix">
         {analytics.totalCost !== null && (
           <div className="helm-panel rounded-2xl p-4 space-y-3">
