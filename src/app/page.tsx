@@ -943,32 +943,24 @@ export default function AppHome() {
       ...(data.cost !== null && data.cost !== undefined ? { cost: data.cost } : {}),
     };
 
-    let { data: saved, error } = await supabase
+    const { data: saved, error } = await supabase
       .from('log_entries')
       .insert(basePayload as any)
       .select('*, items:maintenance_items(*)')
       .single();
 
-    if (
-      error &&
-      data.cost !== null &&
-      data.cost !== undefined &&
-      error.message.toLowerCase().includes('cost')
-    ) {
-      const retryPayload = { ...basePayload };
-      delete retryPayload.cost;
-      const retryRes = await supabase
-        .from('log_entries')
-        .insert(retryPayload as any)
-        .select('*, items:maintenance_items(*)')
-        .single();
-      saved = retryRes.data;
-      error = retryRes.error;
-    }
-
     if (error) {
       if (receiptPath) {
         await supabase.storage.from('receipts').remove([receiptPath]);
+      }
+      if (
+        data.cost !== null &&
+        data.cost !== undefined &&
+        error.message.toLowerCase().includes('cost')
+      ) {
+        throw new Error(
+          'Could not save refill cost: the "cost" column is missing on Supabase log_entries. Run migration 20261129000001_add_cost_to_log_entries.sql in Supabase SQL Editor, or leave Cost blank.'
+        );
       }
       throw new Error(`Could not save fuel refill: ${error.message}`);
     }
@@ -1097,32 +1089,25 @@ export default function AppHome() {
         ...(data.cost !== null && data.cost !== undefined ? { cost: data.cost } : {}),
       };
 
-      let { error: entryErr } = await supabase
+      const { error: entryErr } = await supabase
         .from('log_entries')
         .insert(entryPayload as any)
         .select()
         .single();
 
-      if (
-        entryErr &&
-        data.cost !== null &&
-        data.cost !== undefined &&
-        entryErr.message.toLowerCase().includes('cost')
-      ) {
-        const retryPayload = { ...entryPayload };
-        delete retryPayload.cost;
-        const retryRes = await supabase
-          .from('log_entries')
-          .insert(retryPayload as any)
-          .select()
-          .single();
-        entryErr = retryRes.error;
-      }
-
       if (entryErr) {
         // Rollback uploaded photo if DB insert failed
         if (receiptPath) {
           await supabase.storage.from('receipts').remove([receiptPath]);
+        }
+        if (
+          data.cost !== null &&
+          data.cost !== undefined &&
+          entryErr.message.toLowerCase().includes('cost')
+        ) {
+          throw new Error(
+            'Could not save service cost: the "cost" column is missing on Supabase log_entries. Run migration 20261129000001_add_cost_to_log_entries.sql in Supabase SQL Editor, or leave Cost blank.'
+          );
         }
         throw entryErr;
       }
@@ -1141,6 +1126,12 @@ export default function AppHome() {
       await loadBoatData();
       setLedTick((t) => t + 1);
     } catch (err) {
+      if (
+        err instanceof Error &&
+        err.message.includes('missing on Supabase log_entries')
+      ) {
+        throw err;
+      }
       console.warn('Supabase maintenance error, applying local fallback:', err);
       const mockSaved: LogEntry = {
         id: data.entryId,
@@ -1645,6 +1636,11 @@ export default function AppHome() {
       .eq('id', updatedEntry.id);
 
     if (error && error.message.toLowerCase().includes('cost')) {
+      if (updatedEntry.cost !== null && updatedEntry.cost !== undefined) {
+        throw new Error(
+          'Could not save cost: the "cost" column is missing on Supabase log_entries. Run migration 20261129000001_add_cost_to_log_entries.sql in Supabase SQL Editor, or clear the Cost field.'
+        );
+      }
       const retryPayload = { ...updatePayload };
       delete retryPayload.cost;
       const retryRes = await (supabase.from('log_entries') as any)
