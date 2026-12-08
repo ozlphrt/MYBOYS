@@ -180,7 +180,7 @@ export function MaintenanceTab({
   };
 
   return (
-    <div className="space-y-6 pb-20">
+    <div className="space-y-6 pb-4">
       {/* Header */}
       <div className="flex items-center gap-2.5">
         <div className="p-2 rounded-xl bg-amber-500/15 text-amber-500 border border-amber-500/30">

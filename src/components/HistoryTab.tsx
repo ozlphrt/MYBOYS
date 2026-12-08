@@ -424,7 +424,7 @@ export function HistoryTab({
   };
 
   return (
-    <div className="space-y-4 pb-20">
+    <div className="space-y-4 pb-4">
       {/* Title & View Mode Toggle */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">

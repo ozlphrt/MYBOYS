@@ -116,6 +116,21 @@ export default function AppHome() {
 
   const [dragOffset, setDragOffset] = useState<number>(0);
   const [isDragging, setIsDragging] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo(0, 0);
+    }
+  }, [currentTab]);
+
+  const getTabPaneClass = (tab: NavTab) =>
+    `w-full shrink-0 ${
+      currentTab === tab
+        ? ''
+        : isDragging
+        ? 'max-h-[100dvh] overflow-hidden'
+        : 'h-0 overflow-hidden'
+    }`;
   const touchStartRef = React.useRef<{
     x: number;
     y: number;
@@ -1874,7 +1889,7 @@ export default function AppHome() {
               }}
             >
               {/* TAB 0: OVERVIEW */}
-              <div className="w-full shrink-0">
+              <div className={getTabPaneClass('overview')}>
                 <main className="max-w-md mx-auto px-4 pt-3.5 space-y-3">
                   {/* Top Action Buttons */}
                   <section className="grid grid-cols-2 gap-3" aria-label="Quick Actions">
@@ -1964,7 +1979,7 @@ export default function AppHome() {
               </div>
 
               {/* TAB 1: MAINTENANCE */}
-              <div className="w-full shrink-0">
+              <div className={getTabPaneClass('maintenance')}>
                 <main className="max-w-md mx-auto px-4 pt-4 space-y-4">
                   <MaintenanceTab
                     schedules={schedules}
@@ -1986,7 +2001,7 @@ export default function AppHome() {
               </div>
 
               {/* TAB 2: HISTORY */}
-              <div className="w-full shrink-0">
+              <div className={getTabPaneClass('history')}>
                 <main className="max-w-md mx-auto px-4 pt-4 space-y-4">
                   <HistoryTab
                     entries={entries}
@@ -1997,7 +2012,7 @@ export default function AppHome() {
               </div>
 
               {/* TAB 3: STATS */}
-              <div className="w-full shrink-0">
+              <div className={getTabPaneClass('stats')}>
                 <main className="max-w-md mx-auto px-4 pt-4 space-y-4">
                   <StatsTab
                     entries={entries}

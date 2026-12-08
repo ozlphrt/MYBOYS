@@ -254,7 +254,7 @@ export function StatsTab({
   }, [fuelChart, selectedFuelId]);
 
   return (
-    <div className="space-y-4 pb-20">
+    <div className="space-y-4 pb-4">
       {/* Header + Timeframe Toggle */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
