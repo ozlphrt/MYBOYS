@@ -1631,9 +1631,11 @@ export default function AppHome() {
       receipt_path: nextReceiptPath,
     };
 
-    let { error } = await (supabase.from('log_entries') as any)
+    let { data: savedRow, error } = await (supabase.from('log_entries') as any)
       .update(updatePayload)
-      .eq('id', updatedEntry.id);
+      .eq('id', updatedEntry.id)
+      .select('*, items:maintenance_items(*)')
+      .maybeSingle();
 
     if (error && error.message.toLowerCase().includes('cost')) {
       if (updatedEntry.cost !== null && updatedEntry.cost !== undefined) {
@@ -1645,12 +1647,21 @@ export default function AppHome() {
       delete retryPayload.cost;
       const retryRes = await (supabase.from('log_entries') as any)
         .update(retryPayload)
-        .eq('id', updatedEntry.id);
+        .eq('id', updatedEntry.id)
+        .select('*, items:maintenance_items(*)')
+        .maybeSingle();
+      savedRow = retryRes.data;
       error = retryRes.error;
     }
 
     if (error) {
       throw new Error(`Could not update log entry: ${error.message}`);
+    }
+
+    if (!savedRow) {
+      throw new Error(
+        'Could not update log entry: database updated 0 rows. Check Supabase RLS UPDATE policy on log_entries.'
+      );
     }
 
     // Update maintenance items if any
@@ -1667,7 +1678,12 @@ export default function AppHome() {
       }
     }
 
-    const finalEntry: LogEntry = { ...updatedEntry, receipt_path: nextReceiptPath };
+    const finalEntry: LogEntry = {
+      ...(savedRow as LogEntry),
+      author_name: updatedEntry.author_name,
+      author_email: updatedEntry.author_email,
+      items: updatedEntry.items ?? (savedRow as LogEntry).items,
+    };
     setEntries((prev) =>
       prev.map((e) => (e.id === updatedEntry.id ? finalEntry : e))
     );

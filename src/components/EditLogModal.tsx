@@ -20,6 +20,35 @@ import { LogEntry, TankStatus } from '@/lib/types';
 import { FUEL_CAPACITY_LITERS } from '@/lib/calculations';
 import { DatePicker } from './DatePicker';
 
+function parseCostInput(raw: string): number | null {
+  const cleaned = raw.replace(/[₺$€\s]/g, '').replace(/tl/gi, '');
+  if (!cleaned) return null;
+
+  let normalized = cleaned;
+  const hasDot = cleaned.includes('.');
+  const hasComma = cleaned.includes(',');
+
+  if (hasDot && hasComma) {
+    if (cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')) {
+      normalized = cleaned.replace(/\./g, '').replace(',', '.');
+    } else {
+      normalized = cleaned.replace(/,/g, '');
+    }
+  } else if (hasComma) {
+    if (/^\d{1,3}(,\d{3})+$/.test(cleaned)) {
+      normalized = cleaned.replace(/,/g, '');
+    } else {
+      normalized = cleaned.replace(/,/g, '.');
+    }
+  } else if ((cleaned.match(/\./g) || []).length > 1) {
+    normalized = cleaned.replace(/\./g, '');
+  }
+
+  if (!/^\d+(\.\d+)?$/.test(normalized)) return Number.NaN;
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : Number.NaN;
+}
+
 interface EditLogModalProps {
   isOpen: boolean;
   entry: LogEntry | null;
@@ -133,7 +162,7 @@ export function EditLogModal({
         return;
       }
 
-      const costNum = refillCost.trim() ? parseFloat(refillCost) : null;
+      const costNum = parseCostInput(refillCost);
       if (costNum !== null && (isNaN(costNum) || costNum < 0)) {
         setErrorMessage('Please enter a valid cost (>= 0).');
         return;
@@ -154,7 +183,7 @@ export function EditLogModal({
         return;
       }
 
-      const costNum = maintCost.trim() ? parseFloat(maintCost) : null;
+      const costNum = parseCostInput(maintCost);
       if (costNum !== null && (isNaN(costNum) || costNum < 0)) {
         setErrorMessage('Please enter a valid cost (>= 0).');
         return;
@@ -415,10 +444,8 @@ export function EditLogModal({
                   Refill Cost (₺ Optional)
                 </label>
                 <input
-                  type="number"
-                  step="any"
+                  type="text"
                   inputMode="decimal"
-                  min="0"
                   placeholder="e.g. 3500"
                   value={refillCost}
                   onChange={(e) => setRefillCost(e.target.value)}
@@ -466,9 +493,8 @@ export function EditLogModal({
                     Cost (₺)
                   </label>
                   <input
-                    type="number"
-                    step="0.01"
-                    min="0"
+                    type="text"
+                    inputMode="decimal"
                     placeholder="e.g. 4500"
                     value={maintCost}
                     onChange={(e) => setMaintCost(e.target.value)}

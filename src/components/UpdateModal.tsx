@@ -22,6 +22,35 @@ import {
 import { MaintenanceSchedule, UpcomingMaintenanceJob } from '@/lib/types';
 import { DatePicker } from './DatePicker';
 
+function parseCostInput(raw: string): number | null {
+  const cleaned = raw.replace(/[₺$€\s]/g, '').replace(/tl/gi, '');
+  if (!cleaned) return null;
+
+  let normalized = cleaned;
+  const hasDot = cleaned.includes('.');
+  const hasComma = cleaned.includes(',');
+
+  if (hasDot && hasComma) {
+    if (cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')) {
+      normalized = cleaned.replace(/\./g, '').replace(',', '.');
+    } else {
+      normalized = cleaned.replace(/,/g, '');
+    }
+  } else if (hasComma) {
+    if (/^\d{1,3}(,\d{3})+$/.test(cleaned)) {
+      normalized = cleaned.replace(/,/g, '');
+    } else {
+      normalized = cleaned.replace(/,/g, '.');
+    }
+  } else if ((cleaned.match(/\./g) || []).length > 1) {
+    normalized = cleaned.replace(/\./g, '');
+  }
+
+  if (!/^\d+(\.\d+)?$/.test(normalized)) return Number.NaN;
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : Number.NaN;
+}
+
 export type UpdateTab = 'refill' | 'pumpout' | 'maintenance';
 
 interface UpdateModalProps {
@@ -207,7 +236,7 @@ export function UpdateModal({
 
     const added = parseFloat(litersAdded);
     const total = parseFloat(fuelLeftAfter);
-    const parsedCost = fuelCost.trim() !== '' ? parseFloat(fuelCost) : null;
+    const parsedCost = parseCostInput(fuelCost);
 
     if (isNaN(added) || added <= 0) {
       setErrorMessage('Please enter liters added (> 0).');
@@ -289,7 +318,7 @@ export function UpdateModal({
     }
 
     const cleanItems = workItems.map((item) => item.trim()).filter(Boolean);
-    const parsedCost = maintCost.trim() !== '' ? parseFloat(maintCost) : null;
+    const parsedCost = parseCostInput(maintCost);
     if (parsedCost !== null && (isNaN(parsedCost) || parsedCost < 0)) {
       setErrorMessage('Please enter a valid maintenance cost (>= 0).');
       return;
@@ -466,17 +495,23 @@ export function UpdateModal({
                   <span className="text-amber-500 font-bold font-mono">₺</span>
                   Fuel Cost / Amount Paid (₺, Optional)
                 </label>
-                {litersAdded && fuelCost && !isNaN(parseFloat(fuelCost)) && parseFloat(litersAdded) > 0 && (
-                  <span className="text-xs sm:text-sm font-semibold text-amber-500 font-mono">
-                    ~{(parseFloat(fuelCost) / parseFloat(litersAdded)).toFixed(2)} ₺/L
-                  </span>
-                )}
+                {(() => {
+                  const previewCost = parseCostInput(fuelCost);
+                  const previewLiters = parseFloat(litersAdded);
+                  return (
+                    previewCost !== null &&
+                    !isNaN(previewCost) &&
+                    previewLiters > 0 && (
+                      <span className="text-xs sm:text-sm font-semibold text-amber-500 font-mono">
+                        ~{(previewCost / previewLiters).toFixed(2)} ₺/L
+                      </span>
+                    )
+                  );
+                })()}
               </div>
               <input
-                type="number"
-                step="any"
+                type="text"
                 inputMode="decimal"
-                min="0"
                 placeholder="e.g. 4200"
                 value={fuelCost}
                 onChange={(e) => setFuelCost(e.target.value)}
@@ -745,10 +780,8 @@ export function UpdateModal({
                 Maintenance Cost / Amount Paid (₺, Optional)
               </label>
               <input
-                type="number"
-                step="any"
+                type="text"
                 inputMode="decimal"
-                min="0"
                 placeholder="e.g. 8500"
                 value={maintCost}
                 onChange={(e) => setMaintCost(e.target.value)}
