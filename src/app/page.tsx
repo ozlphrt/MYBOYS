@@ -13,6 +13,7 @@ import { CheckInModal } from '@/components/CheckInModal';
 import { UpdateModal, UpdateTab } from '@/components/UpdateModal';
 import { MaintenanceTab } from '@/components/MaintenanceTab';
 import { HistoryTab } from '@/components/HistoryTab';
+import { StatsTab } from '@/components/StatsTab';
 import { EditLogModal } from '@/components/EditLogModal';
 import { ReceiptModal } from '@/components/ReceiptModal';
 import { SettingsModal } from '@/components/SettingsModal';
@@ -110,7 +111,7 @@ export default function AppHome() {
   const [todayTurkey, setTodayTurkey] = useState<string>('2026-11-29');
 
   // Sliding carousel navigation between tabs
-  const tabList = useMemo<NavTab[]>(() => ['overview', 'maintenance', 'history'], []);
+  const tabList = useMemo<NavTab[]>(() => ['overview', 'maintenance', 'history', 'stats'], []);
   const activeTabIndex = Math.max(0, tabList.indexOf(currentTab));
 
   const [dragOffset, setDragOffset] = useState<number>(0);
@@ -1985,6 +1986,16 @@ export default function AppHome() {
                     entries={entries}
                     onViewReceipt={(path) => setViewingReceiptPath(path)}
                     onEditEntry={(entry) => setEditingEntry(entry)}
+                  />
+                </main>
+              </div>
+
+              {/* TAB 3: STATS */}
+              <div className="w-full shrink-0">
+                <main className="max-w-md mx-auto px-4 pt-4 space-y-4">
+                  <StatsTab
+                    entries={entries}
+                    fuelCapacity={boat?.fuel_capacity_liters}
                   />
                 </main>
               </div>
