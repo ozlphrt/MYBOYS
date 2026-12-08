@@ -46,12 +46,13 @@ export function AppVersionChecker() {
     }
   }, [dismissedVersion]);
 
-  // Clean up cache-busting query param after reload
+  // Clean up cache-busting query params after reload
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const url = new URL(window.location.href);
-    if (url.searchParams.has('_v')) {
+    if (url.searchParams.has('_v') || url.searchParams.has('_r')) {
       url.searchParams.delete('_v');
+      url.searchParams.delete('_r');
       window.history.replaceState({}, '', url.toString());
     }
   }, []);

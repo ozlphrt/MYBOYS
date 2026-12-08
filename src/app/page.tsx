@@ -1032,6 +1032,7 @@ export default function AppHome() {
     jobName: string;
     engineHours?: number;
     workItems: string[];
+    cost?: number | null;
     receiptFile?: File | null;
   }) => {
     const supabase = createClient();
@@ -1071,13 +1072,30 @@ export default function AppHome() {
         job_name: data.jobName,
         engine_hours: data.engineHours !== undefined ? data.engineHours : null,
         receipt_path: receiptPath,
+        ...(data.cost !== null && data.cost !== undefined ? { cost: data.cost } : {}),
       };
 
-      const { data: savedEntry, error: entryErr } = await supabase
+      let { error: entryErr } = await supabase
         .from('log_entries')
         .insert(entryPayload as any)
         .select()
         .single();
+
+      if (
+        entryErr &&
+        data.cost !== null &&
+        data.cost !== undefined &&
+        entryErr.message.toLowerCase().includes('cost')
+      ) {
+        const retryPayload = { ...entryPayload };
+        delete retryPayload.cost;
+        const retryRes = await supabase
+          .from('log_entries')
+          .insert(retryPayload as any)
+          .select()
+          .single();
+        entryErr = retryRes.error;
+      }
 
       if (entryErr) {
         // Rollback uploaded photo if DB insert failed
@@ -1112,6 +1130,7 @@ export default function AppHome() {
         engine_hours: data.engineHours !== undefined ? data.engineHours : null,
         fuel_left_liters: null,
         fuel_added_liters: null,
+        cost: data.cost ?? null,
         tank_status: null,
         schedule_id: data.scheduleId || null,
         job_name: data.jobName,
