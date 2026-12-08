@@ -9,7 +9,6 @@ import {
   Flame,
   Droplets,
   Wallet,
-  Trophy,
   Wrench,
   CalendarRange,
   PieChart,
@@ -32,7 +31,7 @@ interface StatsTabProps {
 type TimeRange = '30d' | '90d' | '1y' | 'all';
 type MonthlyMetric = 'hours' | 'fuel' | 'spend';
 type DisplayKind = LogEntryKind | 'task';
-type KpiDetailKind = 'hours' | 'burn' | 'refills' | 'spend' | 'longest' | 'care';
+type KpiDetailKind = 'hours' | 'burn' | 'refills' | 'spend' | 'care';
 
 function isTaskEntry(entry: LogEntry): boolean {
   return (
@@ -115,11 +114,6 @@ const KPI_MODAL_META: Record<
     subtitle: 'Fuel & maintenance expenses recorded',
     badgeClass: 'bg-violet-500/15 text-violet-400 border-violet-500/30',
   },
-  longest: {
-    title: 'Trips Ranked by Duration',
-    subtitle: 'Check-out intervals ordered longest to shortest',
-    badgeClass: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
-  },
   care: {
     title: 'Care, Pump-outs & Tasks',
     subtitle: 'Sanitation cycles, services & onboard tasks',
@@ -179,9 +173,8 @@ export function StatsTab({
 
   // Compute check-out trip deltas strictly across consecutive CHECKIN entries
   // (never subtracting older maintenance meter baselines from the first check-out).
-  const { tripDeltaById, prevHoursById } = useMemo(() => {
+  const tripDeltaById = useMemo(() => {
     const deltaMap = new Map<string, number>();
-    const prevMap = new Map<string, number>();
     const allCheckins = sortedAll.filter(
       (e) => e.kind === 'checkin' && e.engine_hours !== null
     );
@@ -191,10 +184,9 @@ export function StatsTab({
       const diff = curr - prev;
       if (diff >= 0) {
         deltaMap.set(allCheckins[i].id, Number(diff.toFixed(2)));
-        prevMap.set(allCheckins[i].id, prev);
       }
     }
-    return { tripDeltaById: deltaMap, prevHoursById: prevMap };
+    return deltaMap;
   }, [sortedAll]);
 
   const filteredEntries = useMemo(() => {
@@ -278,28 +270,14 @@ export function StatsTab({
 
     // Trip deltas (only check-outs with a prior check-out reading)
     const tripDeltas = checkins
-      .map((entry) => ({
-        entry,
-        prevHours: prevHoursById.get(entry.id) ?? null,
-        delta: tripDeltaById.get(entry.id) ?? null,
-      }))
-      .filter(
-        (
-          item
-        ): item is { entry: LogEntry; prevHours: number | null; delta: number } =>
-          item.delta !== null && item.delta > 0
-      );
+      .map((entry) => tripDeltaById.get(entry.id) ?? null)
+      .filter((delta): delta is number => delta !== null && delta > 0);
 
-    const sumTripHours = tripDeltas.reduce((sum, t) => sum + t.delta, 0);
+    const sumTripHours = tripDeltas.reduce((sum, delta) => sum + delta, 0);
     const avgTripHours =
       tripDeltas.length > 0
         ? Number((sumTripHours / tripDeltas.length).toFixed(2))
         : null;
-
-    const tripsRanked = [...tripDeltas].sort((a, b) => b.delta - a.delta);
-    const longestTrip = tripsRanked[0] ?? null;
-    const shortestTrip =
-      tripsRanked.length > 0 ? tripsRanked[tripsRanked.length - 1] : null;
 
     // Fuel totals & unit price
     const totalRefilled = refills.reduce(
@@ -518,9 +496,6 @@ export function StatsTab({
       checkinsNewest: [...checkins].reverse(),
       checkinCount: checkins.length,
       avgTripHours,
-      tripsRanked,
-      longestTrip,
-      shortestTrip,
       avgBurn,
       burnBreakdown,
       burnLegsNewest: [...burnLegs].reverse(),
@@ -550,7 +525,6 @@ export function StatsTab({
     filteredEntries,
     engineSeries,
     tripDeltaById,
-    prevHoursById,
     sortedAll,
     safeCapacity,
   ]);
@@ -1159,97 +1133,6 @@ export function StatsTab({
       );
     }
 
-    if (activeKpi === 'longest') {
-      const maxDelta = analytics.longestTrip?.delta ?? 1;
-      return (
-        <div className="space-y-4">
-          <div className="grid grid-cols-3 gap-2">
-            <div className="rounded-xl p-3 bg-black/20 dark:bg-white/5 border border-[var(--card-border)]">
-              <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
-                Longest
-              </div>
-              <div className="text-sm sm:text-base font-black font-mono text-amber-400 mt-0.5">
-                {analytics.longestTrip
-                  ? `${analytics.longestTrip.delta.toFixed(2)} h`
-                  : '—'}
-              </div>
-            </div>
-            <div className="rounded-xl p-3 bg-black/20 dark:bg-white/5 border border-[var(--card-border)]">
-              <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
-                Average
-              </div>
-              <div className="text-sm sm:text-base font-black font-mono text-[var(--foreground)] mt-0.5">
-                {analytics.avgTripHours !== null
-                  ? `${analytics.avgTripHours.toFixed(2)} h`
-                  : '—'}
-              </div>
-            </div>
-            <div className="rounded-xl p-3 bg-black/20 dark:bg-white/5 border border-[var(--card-border)]">
-              <div className="text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
-                Shortest
-              </div>
-              <div className="text-sm sm:text-base font-black font-mono text-[var(--foreground)] mt-0.5">
-                {analytics.shortestTrip
-                  ? `${analytics.shortestTrip.delta.toFixed(2)} h`
-                  : '—'}
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div className="text-[11px] font-black uppercase tracking-wider text-[var(--text-muted)]">
-              Measured Check-out Trips ({analytics.tripsRanked.length})
-            </div>
-            {analytics.tripsRanked.length === 0 ? (
-              <div className="py-6 text-center text-xs text-[var(--text-muted)]">
-                At least 2 check-outs are required to measure trip durations.
-              </div>
-            ) : (
-              analytics.tripsRanked.map((trip, idx) => {
-                const pct = Math.max(
-                  6,
-                  Math.round((trip.delta / maxDelta) * 100)
-                );
-                return (
-                  <div
-                    key={trip.entry.id}
-                    className="rounded-xl p-3 bg-black/15 dark:bg-white/5 border border-[var(--card-border)] space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-[10px] font-black font-mono px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400">
-                          #{idx + 1}
-                        </span>
-                        <span className="text-xs font-extrabold text-[var(--foreground)] truncate">
-                          {formatTurkishDate(trip.entry.event_date)}
-                        </span>
-                      </div>
-                      <span className="text-sm font-black font-mono text-emerald-500 shrink-0">
-                        +{trip.delta.toFixed(2)} h
-                      </span>
-                    </div>
-                    <div className="w-full h-1.5 rounded-full bg-black/25 dark:bg-white/10 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-amber-400"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                    {trip.prevHours !== null &&
-                      trip.entry.engine_hours !== null && (
-                        <div className="text-[11px] text-[var(--text-muted)] font-mono">
-                          {trip.prevHours.toFixed(2)} h →{' '}
-                          {Number(trip.entry.engine_hours).toFixed(2)} h
-                        </div>
-                      )}
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-      );
-    }
-
     // activeKpi === 'care'
     return (
       <div className="space-y-4">
@@ -1507,51 +1390,42 @@ export function StatsTab({
           </div>
         </button>
 
-        {/* 5. Longest Trip */}
-        <button
-          type="button"
-          onClick={() => setActiveKpi('longest')}
-          className="helm-panel rounded-2xl p-3.5 text-left w-full hover:border-amber-500/50 active:scale-[0.98] transition-all cursor-pointer group"
-        >
-          <div className="flex items-center justify-between gap-1 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
-            <span className="flex items-center gap-1.5">
-              <Trophy className="w-3.5 h-3.5 text-amber-400" />
-              <span>Longest Trip</span>
-            </span>
-            <ChevronRight className="w-3.5 h-3.5 opacity-60 group-hover:text-amber-500 group-hover:translate-x-0.5 transition-all shrink-0" />
-          </div>
-          <div className="text-lg sm:text-xl font-black font-mono text-[var(--foreground)] mt-1">
-            {analytics.longestTrip !== null
-              ? `${analytics.longestTrip.delta.toFixed(2)} h`
-              : '—'}
-          </div>
-          <div className="text-[11px] text-[var(--text-muted)] font-medium mt-0.5 truncate">
-            {analytics.longestTrip !== null
-              ? formatTurkishDate(analytics.longestTrip.entry.event_date)
-              : 'Needs 2+ check-outs'}
-          </div>
-        </button>
-
-        {/* 6. Care & Tasks */}
+        {/* 5. Care & Tasks (Full-width) */}
         <button
           type="button"
           onClick={() => setActiveKpi('care')}
-          className="helm-panel rounded-2xl p-3.5 text-left w-full hover:border-amber-500/50 active:scale-[0.98] transition-all cursor-pointer group"
+          className="col-span-2 helm-panel rounded-2xl p-3.5 text-left w-full hover:border-amber-500/50 active:scale-[0.98] transition-all cursor-pointer group flex items-center justify-between gap-3"
         >
-          <div className="flex items-center justify-between gap-1 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
-            <span className="flex items-center gap-1.5">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
               <Wrench className="w-3.5 h-3.5 text-sky-400" />
               <span>Care & Tasks</span>
-            </span>
-            <ChevronRight className="w-3.5 h-3.5 opacity-60 group-hover:text-amber-500 group-hover:translate-x-0.5 transition-all shrink-0" />
+            </div>
+            <div className="flex items-baseline gap-2 mt-1">
+              <span className="text-lg sm:text-xl font-black font-mono text-[var(--foreground)]">
+                {analytics.careTotal > 0 ? analytics.careTotal : '—'}
+              </span>
+              {analytics.avgPumpoutDays !== null && (
+                <span className="text-[11px] font-semibold text-sky-400 truncate">
+                  Pump-out ~{analytics.avgPumpoutDays}d
+                </span>
+              )}
+            </div>
           </div>
-          <div className="text-lg sm:text-xl font-black font-mono text-[var(--foreground)] mt-1">
-            {analytics.careTotal > 0 ? analytics.careTotal : '—'}
-          </div>
-          <div className="text-[11px] text-[var(--text-muted)] font-medium mt-0.5 truncate">
-            {analytics.avgPumpoutDays !== null
-              ? `Pump-out ~${analytics.avgPumpoutDays}d · ${analytics.serviceCount}s · ${analytics.taskCount}t`
-              : `${analytics.pumpoutCount}p · ${analytics.serviceCount}s · ${analytics.taskCount}t`}
+
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center justify-end gap-1.5 text-[11px] font-bold">
+              <span className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-400 border border-sky-500/25 font-mono">
+                {analytics.pumpoutCount}p
+              </span>
+              <span className="px-2 py-0.5 rounded-md bg-violet-500/15 text-violet-400 border border-violet-500/25 font-mono">
+                {analytics.serviceCount}s
+              </span>
+              <span className="px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-400 border border-rose-500/25 font-mono">
+                {analytics.taskCount}t
+              </span>
+            </div>
+            <ChevronRight className="w-4 h-4 opacity-60 group-hover:text-amber-500 group-hover:translate-x-0.5 transition-all shrink-0" />
           </div>
         </button>
       </section>
