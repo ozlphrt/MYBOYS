@@ -34,10 +34,12 @@ interface UpdateModalProps {
   latestEngineHours: number | null;
   fuelCapacity?: number;
   onSaveRefill: (data: {
+    entryId: string;
     eventDate: string;
     litersAdded: number;
     fuelLeftAfter: number;
     cost?: number | null;
+    receiptFile?: File | null;
   }) => Promise<void>;
   onSavePumpout: (data: { eventDate: string }) => Promise<void>;
   onSaveMaintenance: (data: {
@@ -68,10 +70,13 @@ export function UpdateModal({
   const [activeTab, setActiveTab] = useState<UpdateTab>(defaultTab);
 
   // Refill state
+  const [refillEntryId, setRefillEntryId] = useState<string>('');
   const [refillDate, setRefillDate] = useState<string>(getTodayTurkey());
   const [litersAdded, setLitersAdded] = useState<string>('');
   const [fuelLeftAfter, setFuelLeftAfter] = useState<string>('');
   const [fuelCost, setFuelCost] = useState<string>('');
+  const [refillReceiptFile, setRefillReceiptFile] = useState<File | null>(null);
+  const [refillReceiptPreview, setRefillReceiptPreview] = useState<string | null>(null);
 
   // Pumpout state
   const [pumpoutDate, setPumpoutDate] = useState<string>(getTodayTurkey());
@@ -97,6 +102,7 @@ export function UpdateModal({
     if (isOpen) {
       const today = getTodayTurkey();
       setActiveTab(defaultTab);
+      setRefillEntryId(crypto.randomUUID());
       setMaintEntryId(crypto.randomUUID());
       setErrorMessage(null);
       setRefillDate(today);
@@ -105,6 +111,10 @@ export function UpdateModal({
       setLitersAdded('');
       setFuelLeftAfter('');
       setFuelCost('');
+      setRefillReceiptFile(null);
+      setRefillReceiptPreview(null);
+      setReceiptFile(null);
+      setReceiptPreview(null);
 
       if (initialMaintenanceJob) {
         setActiveTab('maintenance');
@@ -149,7 +159,24 @@ export function UpdateModal({
     setWorkItems((prev) => prev.filter((_, i) => i !== index));
   };
 
-  // Photo change handler
+  // Photo change handlers
+  const handleRefillFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > 8 * 1024 * 1024) {
+      setErrorMessage('Receipt photo must be under 8 MB.');
+      return;
+    }
+
+    setRefillReceiptFile(file);
+    const reader = new FileReader();
+    reader.onload = () => {
+      setRefillReceiptPreview(reader.result as string);
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -205,10 +232,12 @@ export function UpdateModal({
     setIsSubmitting(true);
     try {
       await onSaveRefill({
+        entryId: refillEntryId || crypto.randomUUID(),
         eventDate: refillDate,
         litersAdded: added,
         fuelLeftAfter: total,
         cost: parsedCost,
+        receiptFile: refillReceiptFile,
       });
       onClose();
     } catch (err: unknown) {
@@ -456,6 +485,50 @@ export function UpdateModal({
               <p className="text-xs text-[var(--text-muted)] mt-1.5">
                 Helps co-owners track shared fuel expenses.
               </p>
+            </div>
+
+            {/* Optional Fuel Receipt Photo */}
+            <div>
+              <label className="block text-sm sm:text-base font-extrabold uppercase tracking-wider text-[var(--foreground)] mb-2 flex items-center gap-2">
+                <Camera className="w-4 h-4 text-amber-500" />
+                Receipt Photo (Optional, max 8 MB)
+              </label>
+
+              <div className="flex items-center gap-3">
+                <label className="cursor-pointer min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--subcard-bg)] hover:bg-[var(--surface-card-hover)] border border-[var(--card-border)] text-xs sm:text-sm font-bold text-[var(--foreground)] flex items-center gap-2 transition-all">
+                  <Camera className="w-4 h-4 text-amber-500" />
+                  <span>{refillReceiptFile ? 'Change Photo' : 'Take or Upload Photo'}</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    className="hidden"
+                    onChange={handleRefillFileChange}
+                  />
+                </label>
+                {refillReceiptFile && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRefillReceiptFile(null);
+                      setRefillReceiptPreview(null);
+                    }}
+                    className="text-xs text-rose-500 hover:underline cursor-pointer"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+
+              {refillReceiptPreview && (
+                <div className="mt-3 relative w-24 h-24 rounded-xl overflow-hidden border border-[var(--card-border)] shadow-md">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={refillReceiptPreview}
+                    alt="Fuel receipt preview"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="pt-2 flex gap-3">

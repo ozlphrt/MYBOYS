@@ -17,6 +17,12 @@ export function ReceiptModal({ receiptPath, onClose }: ReceiptModalProps) {
   useEffect(() => {
     if (!receiptPath) return;
 
+    if (receiptPath.startsWith('data:') || receiptPath.startsWith('http')) {
+      setSignedUrl(receiptPath);
+      setIsLoading(false);
+      return;
+    }
+
     let isMounted = true;
     setIsLoading(true);
     setError(null);
@@ -61,7 +67,7 @@ export function ReceiptModal({ receiptPath, onClose }: ReceiptModalProps) {
       <div className="w-full max-w-lg bg-[#0F172E] border border-slate-700 rounded-2xl shadow-2xl p-5 text-slate-100 flex flex-col max-h-[90vh]">
         <div className="flex items-center justify-between pb-3 border-b border-slate-800">
           <h3 className="text-base font-bold text-white flex items-center gap-2">
-            Maintenance Receipt
+            Receipt Photo
           </h3>
           <button
             type="button"

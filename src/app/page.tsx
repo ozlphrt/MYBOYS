@@ -840,14 +840,25 @@ export default function AppHome() {
   };
 
   const handleSaveRefill = async (data: {
+    entryId: string;
     eventDate: string;
     litersAdded: number;
     fuelLeftAfter: number;
     cost?: number | null;
+    receiptFile?: File | null;
   }) => {
     if (boat?.id === DEMO_BOAT_ID) {
+      let demoReceiptPath: string | null = null;
+      if (data.receiptFile) {
+        demoReceiptPath = await new Promise<string | null>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+          reader.onerror = () => resolve(null);
+          reader.readAsDataURL(data.receiptFile!);
+        });
+      }
       const demoSaved: LogEntry = {
-        id: crypto.randomUUID(),
+        id: data.entryId || crypto.randomUUID(),
         boat_id: DEMO_BOAT_ID,
         created_by: userId || 'demo-owner',
         kind: 'refill',
@@ -860,7 +871,7 @@ export default function AppHome() {
         tank_status: null,
         schedule_id: null,
         job_name: null,
-        receipt_path: null,
+        receipt_path: demoReceiptPath,
         author_name: formatOwnerName(userEmail),
       };
       setEntries((prev) => [demoSaved, ...prev]);
@@ -880,7 +891,25 @@ export default function AppHome() {
       throw new Error('No active vessel selected.');
     }
 
+    let receiptPath: string | null = null;
+    if (data.receiptFile) {
+      const ext = data.receiptFile.name.split('.').pop() || 'jpg';
+      receiptPath = `${boat.id}/${data.entryId}/receipt.${ext}`;
+
+      const { error: uploadErr } = await supabase.storage
+        .from('receipts')
+        .upload(receiptPath, data.receiptFile, {
+          cacheControl: '3600',
+          upsert: true,
+        });
+
+      if (uploadErr) {
+        throw new Error(`Receipt photo upload failed: ${uploadErr.message}`);
+      }
+    }
+
     const basePayload: Partial<LogEntry> = {
+      id: data.entryId,
       boat_id: boat.id,
       created_by: user.id,
       kind: 'refill',
@@ -888,6 +917,7 @@ export default function AppHome() {
       created_at: new Date().toISOString(),
       fuel_added_liters: data.litersAdded,
       fuel_left_liters: data.fuelLeftAfter,
+      receipt_path: receiptPath,
       ...(data.cost !== null && data.cost !== undefined ? { cost: data.cost } : {}),
     };
 
@@ -915,6 +945,9 @@ export default function AppHome() {
     }
 
     if (error) {
+      if (receiptPath) {
+        await supabase.storage.from('receipts').remove([receiptPath]);
+      }
       throw new Error(`Could not save fuel refill: ${error.message}`);
     }
 
