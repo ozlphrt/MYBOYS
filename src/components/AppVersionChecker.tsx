@@ -15,7 +15,13 @@ export function AppVersionChecker() {
   const isCheckingRef = useRef(false);
 
   const checkForUpdate = useCallback(async () => {
-    if (CURRENT_VERSION === 'dev' || isCheckingRef.current) return;
+    if (
+      process.env.NODE_ENV !== 'production' ||
+      CURRENT_VERSION === 'dev' ||
+      isCheckingRef.current
+    ) {
+      return;
+    }
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
     isCheckingRef.current = true;
@@ -37,6 +43,17 @@ export function AppVersionChecker() {
         remoteVersion !== CURRENT_VERSION &&
         remoteVersion !== dismissedVersion
       ) {
+        try {
+          const attemptedVer = sessionStorage.getItem('boatlog_attempted_version');
+          const attemptedTs = Number(
+            sessionStorage.getItem('boatlog_attempted_version_ts') || '0'
+          );
+          if (attemptedVer === remoteVersion && Date.now() - attemptedTs < 120_000) {
+            return;
+          }
+        } catch {
+          // Ignore sessionStorage errors
+        }
         setAvailableVersion(remoteVersion);
       }
     } catch {
@@ -116,6 +133,13 @@ export function AppVersionChecker() {
       });
     } catch {
       // Ignore cache/network errors and proceed with cache-busted reload
+    }
+
+    try {
+      sessionStorage.setItem('boatlog_attempted_version', availableVersion || '');
+      sessionStorage.setItem('boatlog_attempted_version_ts', String(Date.now()));
+    } catch {
+      // Ignore sessionStorage errors
     }
 
     const url = new URL(window.location.href);
