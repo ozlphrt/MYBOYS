@@ -336,7 +336,8 @@ export function MaintenanceTab({
               </label>
               <input
                 type="number"
-                step="0.1"
+                step="any"
+                inputMode="decimal"
                 min="0"
                 required
                 value={initialReading}
@@ -653,7 +654,7 @@ export function MaintenanceTab({
                             <>
                               <span>•</span>
                               <span className="font-mono font-bold text-[var(--foreground)]">
-                                {Math.round(entry.engine_hours)} h
+                                {Number(entry.engine_hours).toFixed(2)} h
                               </span>
                             </>
                           )}
@@ -933,7 +934,8 @@ export function MaintenanceTab({
                 </label>
                 <input
                   type="number"
-                  step="0.1"
+                  step="any"
+                  inputMode="decimal"
                   min="0"
                   required
                   value={editSchedInitialReading}

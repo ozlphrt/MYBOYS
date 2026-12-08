@@ -53,8 +53,8 @@ const KIND_DOT_COLORS: Record<DisplayKind, string> = {
   checkin: 'bg-emerald-500',
   refill: 'bg-amber-500',
   pumpout: 'bg-sky-500',
-  maintenance: 'bg-indigo-500',
-  task: 'bg-teal-500',
+  maintenance: 'bg-violet-500',
+  task: 'bg-rose-500',
 };
 
 const KIND_CELL_HIGHLIGHT: Record<DisplayKind, string> = {
@@ -65,9 +65,53 @@ const KIND_CELL_HIGHLIGHT: Record<DisplayKind, string> = {
   pumpout:
     'bg-sky-100 dark:bg-sky-500/20 border-sky-400 dark:border-sky-500/50 text-sky-950 dark:text-sky-200 font-black shadow-sm',
   maintenance:
-    'bg-indigo-100 dark:bg-indigo-500/20 border-indigo-400 dark:border-indigo-500/50 text-indigo-950 dark:text-indigo-200 font-black shadow-sm',
+    'bg-violet-100 dark:bg-violet-500/20 border-violet-400 dark:border-violet-500/50 text-violet-950 dark:text-violet-200 font-black shadow-sm',
   task:
-    'bg-teal-100 dark:bg-teal-500/20 border-teal-400 dark:border-teal-500/50 text-teal-950 dark:text-teal-200 font-black shadow-sm',
+    'bg-rose-100 dark:bg-rose-500/20 border-rose-400 dark:border-rose-500/50 text-rose-950 dark:text-rose-200 font-black shadow-sm',
+};
+
+const CARD_SURFACE_TINT: Record<
+  DisplayKind,
+  { border: string; wash: string; stripe: string }
+> = {
+  checkin: {
+    border: 'border-emerald-500/30 hover:border-emerald-400/70',
+    wash: 'from-emerald-500/[0.09] via-emerald-500/[0.02] to-transparent dark:from-emerald-500/[0.13] dark:via-emerald-500/[0.03] dark:to-transparent',
+    stripe: 'bg-emerald-500',
+  },
+  refill: {
+    border: 'border-amber-500/30 hover:border-amber-400/70',
+    wash: 'from-amber-500/[0.09] via-amber-500/[0.02] to-transparent dark:from-amber-500/[0.13] dark:via-amber-500/[0.03] dark:to-transparent',
+    stripe: 'bg-amber-500',
+  },
+  pumpout: {
+    border: 'border-sky-500/30 hover:border-sky-400/70',
+    wash: 'from-sky-500/[0.09] via-sky-500/[0.02] to-transparent dark:from-sky-500/[0.13] dark:via-sky-500/[0.03] dark:to-transparent',
+    stripe: 'bg-sky-500',
+  },
+  maintenance: {
+    border: 'border-violet-500/30 hover:border-violet-400/70',
+    wash: 'from-violet-500/[0.09] via-violet-500/[0.02] to-transparent dark:from-violet-500/[0.13] dark:via-violet-500/[0.03] dark:to-transparent',
+    stripe: 'bg-violet-500',
+  },
+  task: {
+    border: 'border-rose-500/30 hover:border-rose-400/70',
+    wash: 'from-rose-500/[0.09] via-rose-500/[0.02] to-transparent dark:from-rose-500/[0.13] dark:via-rose-500/[0.03] dark:to-transparent',
+    stripe: 'bg-rose-500',
+  },
+};
+
+const FILTER_ACTIVE_CLASSES: Record<DisplayKind, string> = {
+  checkin:
+    'bg-emerald-500 text-[#04140d] border border-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.35)]',
+  refill:
+    'bg-amber-500 text-[#05080e] border border-amber-400 shadow-[0_0_12px_rgba(245,158,11,0.35)]',
+  pumpout:
+    'bg-sky-500 text-[#04121b] border border-sky-400 shadow-[0_0_12px_rgba(14,165,233,0.35)]',
+  maintenance:
+    'bg-violet-500 text-white border border-violet-400 shadow-[0_0_12px_rgba(139,92,246,0.35)]',
+  task:
+    'bg-rose-500 text-white border border-rose-400 shadow-[0_0_12px_rgba(244,63,94,0.35)]',
 };
 
 export function HistoryTab({
@@ -169,40 +213,39 @@ export function HistoryTab({
         );
       case 'maintenance':
         return (
-          <span className="inline-flex items-center gap-1.5 text-xs font-black px-2.5 py-1 rounded-lg bg-indigo-100 dark:bg-indigo-500/20 text-indigo-800 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-500/40">
+          <span className="inline-flex items-center gap-1.5 text-xs font-black px-2.5 py-1 rounded-lg bg-violet-100 dark:bg-violet-500/20 text-violet-800 dark:text-violet-300 border border-violet-300 dark:border-violet-500/40">
             <Wrench className="w-3.5 h-3.5" /> Maintenance
           </span>
         );
       case 'task':
         return (
-          <span className="inline-flex items-center gap-1.5 text-xs font-black px-2.5 py-1 rounded-lg bg-teal-100 dark:bg-teal-500/20 text-teal-800 dark:text-teal-300 border border-teal-300 dark:border-teal-500/40">
+          <span className="inline-flex items-center gap-1.5 text-xs font-black px-2.5 py-1 rounded-lg bg-rose-100 dark:bg-rose-500/20 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-500/40">
             <ListTodo className="w-3.5 h-3.5" /> Task
           </span>
         );
     }
   };
 
-  const accentStripeClass: Record<DisplayKind, string> = {
-    checkin: 'bg-emerald-500',
-    refill: 'bg-amber-500',
-    pumpout: 'bg-sky-500',
-    maintenance: 'bg-indigo-500',
-    task: 'bg-teal-500',
-  };
-
   const renderEntryCard = (entry: LogEntry) => {
     const displayKind = getDisplayKind(entry);
     const isTask = displayKind === 'task';
+    const tint = CARD_SURFACE_TINT[displayKind];
     return (
     <div
       key={entry.id}
       onClick={() => onEditEntry(entry)}
-      className="helm-panel w-full rounded-2xl relative overflow-hidden transition-all duration-200 cursor-pointer hover:border-amber-500/60 active:scale-[0.99] group flex"
+      className={`helm-panel w-full rounded-2xl relative overflow-hidden transition-all duration-200 cursor-pointer active:scale-[0.99] group flex ${tint.border}`}
     >
-      {/* Left Color-Coded Accent Stripe */}
-      <div className={`w-1.5 shrink-0 ${accentStripeClass[displayKind]}`} aria-hidden="true" />
+      {/* Subtle Type-Tinted Surface Wash */}
+      <div
+        className={`pointer-events-none absolute inset-0 bg-gradient-to-r ${tint.wash}`}
+        aria-hidden="true"
+      />
 
-      <div className="flex-1 min-w-0 p-3.5 sm:p-4 space-y-3">
+      {/* Left Color-Coded Accent Stripe */}
+      <div className={`w-2 shrink-0 relative z-10 ${tint.stripe}`} aria-hidden="true" />
+
+      <div className="flex-1 min-w-0 p-3.5 sm:p-4 space-y-3 relative z-10">
         {/* Top Row: Badge + Date + Receipt/Edit */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -247,7 +290,7 @@ export function HistoryTab({
                 </span>
                 <div className="flex items-baseline gap-1 mt-0.5">
                   <span className="text-2xl sm:text-[26px] font-black font-mono tracking-tight text-[var(--foreground)] leading-none">
-                    {entry.engine_hours !== null ? entry.engine_hours.toFixed(1) : '—'}
+                    {entry.engine_hours !== null ? Number(entry.engine_hours).toFixed(2) : '—'}
                   </span>
                   <span className="text-xs font-bold text-[var(--text-muted)]">h</span>
                 </div>
@@ -296,7 +339,7 @@ export function HistoryTab({
                   Added
                 </span>
                 <div className="flex items-baseline gap-1 mt-0.5">
-                  <span className="text-2xl sm:text-[26px] font-black font-mono tracking-tight text-emerald-700 dark:text-emerald-400 leading-none">
+                  <span className="text-2xl sm:text-[26px] font-black font-mono tracking-tight text-amber-600 dark:text-amber-400 leading-none">
                     +{entry.fuel_added_liters !== null ? entry.fuel_added_liters.toFixed(1) : '—'}
                   </span>
                   <span className="text-xs font-bold text-[var(--text-muted)]">L</span>
@@ -340,7 +383,7 @@ export function HistoryTab({
                 20-day sanitation cycle reset
               </p>
             </div>
-            <span className="text-xs font-black px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-500/40 shrink-0">
+            <span className="text-xs font-black px-2.5 py-1 rounded-lg bg-sky-100 dark:bg-sky-500/20 text-sky-800 dark:text-sky-300 border border-sky-300 dark:border-sky-500/40 shrink-0">
               Cleared
             </span>
           </div>
@@ -367,7 +410,7 @@ export function HistoryTab({
                     </span>
                     <div className="flex items-baseline gap-1 mt-0.5 justify-end">
                       <span className="text-2xl font-black font-mono tracking-tight text-[var(--foreground)] leading-none">
-                        {Math.round(entry.engine_hours)}
+                        {Number(entry.engine_hours).toFixed(2)}
                       </span>
                       <span className="text-xs font-bold text-[var(--text-muted)]">h</span>
                     </div>
@@ -489,27 +532,37 @@ export function HistoryTab({
         </span>
         {(
           [
-            { id: 'all', label: 'All Entries' },
-            { id: 'checkin', label: 'Check-out' },
-            { id: 'refill', label: 'Refill' },
-            { id: 'pumpout', label: 'Pump-out' },
-            { id: 'maintenance', label: 'Maintenance' },
-            { id: 'task', label: 'Task' },
+            { id: 'all', label: 'All Entries', icon: null, iconClass: '' },
+            { id: 'checkin', label: 'Check-out', icon: Compass, iconClass: 'text-emerald-500' },
+            { id: 'refill', label: 'Refill', icon: Fuel, iconClass: 'text-amber-500' },
+            { id: 'pumpout', label: 'Pump-out', icon: Waves, iconClass: 'text-sky-500' },
+            { id: 'maintenance', label: 'Maintenance', icon: Wrench, iconClass: 'text-violet-500' },
+            { id: 'task', label: 'Task', icon: ListTodo, iconClass: 'text-rose-500' },
           ] as const
         ).map((tab) => {
           const isActive = filterKind === tab.id;
+          const Icon = tab.icon;
+          const activeClass =
+            tab.id === 'all'
+              ? 'helm-btn-gold text-[#05080e]'
+              : FILTER_ACTIVE_CLASSES[tab.id];
           return (
             <button
               key={tab.id}
               type="button"
               onClick={() => setFilterKind(tab.id)}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl font-black transition-all shrink-0 text-xs sm:text-sm cursor-pointer ${
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl font-black transition-all shrink-0 text-xs sm:text-sm cursor-pointer inline-flex items-center gap-1.5 ${
                 isActive
-                  ? 'helm-btn-gold text-[#05080e]'
+                  ? activeClass
                   : 'helm-panel text-[var(--text-muted)] hover:text-[var(--foreground)] font-bold'
               }`}
             >
-              {tab.label}
+              {Icon && (
+                <Icon
+                  className={`w-3.5 h-3.5 ${isActive ? 'text-current' : tab.iconClass}`}
+                />
+              )}
+              <span>{tab.label}</span>
             </button>
           );
         })}
@@ -644,11 +697,11 @@ export function HistoryTab({
                 Pump-out
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-indigo-500" />
+                <span className="w-2 h-2 rounded-full bg-violet-500" />
                 Maintenance
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-teal-500" />
+                <span className="w-2 h-2 rounded-full bg-rose-500" />
                 Task
               </span>
             </div>

@@ -16,7 +16,8 @@ export function EngineTile({
   currentHours,
   readingDate,
 }: EngineTileProps) {
-  const displayHours = currentHours !== null ? Math.round(currentHours) : '—';
+  const displayHours =
+    currentHours !== null ? Number(currentHours).toFixed(2) : '—';
 
   return (
     <div className="helm-panel w-full rounded-2xl relative overflow-hidden transition-colors duration-200">
@@ -51,11 +52,11 @@ export function EngineTile({
               Engine Hours
             </span>
             <div className="flex items-baseline gap-1.5 mt-1">
-              <span className="text-3xl sm:text-[34px] font-black text-[var(--foreground)] tracking-tight leading-none">
+              <span className="text-2xl sm:text-[32px] font-black font-mono tabular-nums text-[var(--foreground)] tracking-tight leading-none">
                 {displayHours}
               </span>
               {currentHours !== null && (
-                <span className="text-xl sm:text-2xl font-black text-[var(--foreground)] leading-none">
+                <span className="text-lg sm:text-xl font-black text-[var(--foreground)] leading-none">
                   h
                 </span>
               )}

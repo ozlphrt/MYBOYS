@@ -63,7 +63,7 @@ export function CheckInModal({
 
     if (latestEngineHours !== null && hoursNum < latestEngineHours) {
       setErrorMessage(
-        `Engine hours (${hoursNum}) cannot be lower than the previous reading (${latestEngineHours.toFixed(1)} h)`
+        `Engine hours (${hoursNum}) cannot be lower than the previous reading (${latestEngineHours.toFixed(2)} h)`
       );
       return;
     }
@@ -187,7 +187,7 @@ export function CheckInModal({
               </div>
               {latestEngineHours !== null && (
                 <span className="text-xs sm:text-sm font-semibold text-[var(--text-muted)]">
-                  Last: <strong className="text-[var(--foreground)] font-bold">{Math.round(latestEngineHours)} h</strong>
+                  Last: <strong className="text-[var(--foreground)] font-bold">{latestEngineHours.toFixed(2)} h</strong>
                 </span>
               )}
             </div>
@@ -196,7 +196,7 @@ export function CheckInModal({
               step="any"
               inputMode="decimal"
               required
-              placeholder="e.g. 750.5"
+              placeholder="e.g. 750.25"
               value={engineHours}
               onChange={(e) => setEngineHours(e.target.value)}
               className="w-full h-13 sm:h-14 px-4 rounded-xl bg-[var(--input-bg)] border-2 border-[var(--input-border)] text-[var(--foreground)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-amber-500 text-lg sm:text-xl font-bold font-mono transition-all shadow-inner"

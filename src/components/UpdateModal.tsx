@@ -673,7 +673,7 @@ export function UpdateModal({
                 </label>
                 {latestEngineHours !== null && (
                   <span className="text-xs sm:text-sm font-semibold text-[var(--text-muted)]">
-                    Latest: <strong className="text-[var(--foreground)]">{latestEngineHours.toFixed(1)} h</strong>
+                    Latest: <strong className="text-[var(--foreground)]">{latestEngineHours.toFixed(2)} h</strong>
                   </span>
                 )}
               </div>

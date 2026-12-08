@@ -283,7 +283,8 @@ export function ServiceDetailModal({
             </label>
             <input
               type="number"
-              step="0.1"
+              step="any"
+              inputMode="decimal"
               min="0"
               required
               value={initialReading}
