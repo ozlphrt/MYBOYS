@@ -1,23 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
-import {
-  X,
-  Calendar,
-  Gauge,
-  Fuel,
-  CheckCircle2,
-  AlertCircle,
-  Camera,
-  Image as ImageIcon,
-  Sparkles,
-} from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { X, Calendar, Gauge, Fuel, CheckCircle2, AlertCircle } from 'lucide-react';
 import { getTodayTurkey, FUEL_CAPACITY_LITERS } from '@/lib/calculations';
-import {
-  scanGaugePhoto,
-  GaugeScanResult,
-  GaugeScanProgress,
-} from '@/lib/gaugeOcr';
 import { DatePicker } from './DatePicker';
 
 interface CheckInModalProps {
@@ -47,17 +32,6 @@ export function CheckInModal({
   const [fuelLeft, setFuelLeft] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [isScanning, setIsScanning] = useState(false);
-  const [scanProgress, setScanProgress] = useState<GaugeScanProgress>({
-    stage: '',
-    progress: 0,
-  });
-  const [scanPreviewUrl, setScanPreviewUrl] = useState<string | null>(null);
-  const [scanResult, setScanResult] = useState<GaugeScanResult | null>(null);
-  const [useDecimalMinutes, setUseDecimalMinutes] = useState(false);
-
-  const cameraInputRef = useRef<HTMLInputElement>(null);
-  const libraryInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -65,85 +39,10 @@ export function CheckInModal({
       setEngineHours('');
       setFuelLeft('');
       setErrorMessage(null);
-      setIsScanning(false);
-      setScanProgress({ stage: '', progress: 0 });
-      setScanResult(null);
-      setUseDecimalMinutes(false);
-      setScanPreviewUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return null;
-      });
     }
   }, [isOpen]);
 
-  useEffect(() => {
-    return () => {
-      if (scanPreviewUrl) URL.revokeObjectURL(scanPreviewUrl);
-    };
-  }, [scanPreviewUrl]);
-
   if (!isOpen) return null;
-
-  const handleScanFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    const nextUrl = URL.createObjectURL(file);
-    setScanPreviewUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return nextUrl;
-    });
-    setErrorMessage(null);
-    setScanResult(null);
-    setUseDecimalMinutes(false);
-    setIsScanning(true);
-    setScanProgress({ stage: 'Preparing image…', progress: 5 });
-
-    try {
-      const result = await scanGaugePhoto(
-        file,
-        { fuelCapacity, latestEngineHours },
-        (prog) => setScanProgress(prog)
-      );
-      setScanResult(result);
-
-      if (result.exifDate) {
-        setRideDate(result.exifDate);
-      }
-      if (result.engineHours !== null) {
-        setEngineHours(result.engineHours.toFixed(2));
-      }
-      if (result.fuelLeft !== null) {
-        setFuelLeft(String(result.fuelLeft));
-      }
-      if (result.engineHours === null && result.fuelLeft === null) {
-        setErrorMessage(
-          'Could not clearly read Engine Hours or Fuel Left from this photo. Please enter values manually or try a straight-on shot with less glare.'
-        );
-      }
-    } catch (err: unknown) {
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : 'Gauge OCR failed. Please enter readings manually.'
-      );
-    } finally {
-      setIsScanning(false);
-    }
-  };
-
-  const handleToggleDecimalFormat = () => {
-    if (!scanResult || scanResult.decimalEngineHoursAlt === null || scanResult.engineHours === null) {
-      return;
-    }
-    const nextUseDec = !useDecimalMinutes;
-    setUseDecimalMinutes(nextUseDec);
-    const nextHours = nextUseDec
-      ? scanResult.decimalEngineHoursAlt
-      : scanResult.engineHours;
-    setEngineHours(nextHours.toFixed(2));
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -249,136 +148,6 @@ export function CheckInModal({
               }`}>3</span>
               <span className="truncate">Fuel</span>
             </div>
-          </div>
-
-          {/* On-Device Camera / Photo Library Gauge Scanner */}
-          <div className="helm-panel p-3.5 sm:p-4 rounded-2xl space-y-2.5 border border-emerald-500/25">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-emerald-500 shrink-0" />
-                <span className="text-xs sm:text-sm font-black uppercase tracking-wider text-[var(--foreground)]">
-                  Scan Gauge Photo
-                </span>
-              </div>
-              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">
-                On-Device
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={isScanning || isSubmitting}
-                onClick={() => cameraInputRef.current?.click()}
-                className="min-h-[44px] px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-xs sm:text-sm font-extrabold text-emerald-600 dark:text-emerald-300 flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-              >
-                <Camera className="w-4 h-4 shrink-0" />
-                <span>Take Photo</span>
-              </button>
-              <button
-                type="button"
-                disabled={isScanning || isSubmitting}
-                onClick={() => libraryInputRef.current?.click()}
-                className="min-h-[44px] px-3 py-2 rounded-xl bg-[var(--subcard-bg)] hover:bg-[var(--surface-card-hover)] border border-[var(--card-border)] hover:border-amber-500/40 text-xs sm:text-sm font-extrabold text-[var(--foreground)] flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-              >
-                <ImageIcon className="w-4 h-4 text-amber-500 shrink-0" />
-                <span>Photo Library</span>
-              </button>
-            </div>
-
-            <input
-              ref={cameraInputRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              onChange={handleScanFile}
-            />
-            <input
-              ref={libraryInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={handleScanFile}
-            />
-
-            {(isScanning || scanResult) && scanPreviewUrl && (
-              <div className="pt-1 flex items-center gap-3">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={scanPreviewUrl}
-                  alt="Gauge scan preview"
-                  className="w-14 h-14 rounded-xl object-cover border border-[var(--card-border)] shrink-0"
-                />
-                {isScanning ? (
-                  <div className="flex-1 min-w-0 space-y-1.5">
-                    <div className="flex items-center justify-between text-xs font-bold">
-                      <span className="text-[var(--foreground)] truncate">
-                        {scanProgress.stage || 'Scanning…'}
-                      </span>
-                      <span className="font-mono text-amber-500 shrink-0">
-                        {scanProgress.progress}%
-                      </span>
-                    </div>
-                    <div className="w-full h-2 rounded-full bg-black/25 dark:bg-white/10 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-amber-400 transition-all duration-200"
-                        style={{ width: `${Math.max(8, scanProgress.progress)}%` }}
-                      />
-                    </div>
-                  </div>
-                ) : scanResult ? (
-                  <div className="flex-1 min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-black">
-                      {scanResult.engineHours !== null && (
-                        <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 font-mono">
-                          {(useDecimalMinutes && scanResult.decimalEngineHoursAlt !== null
-                            ? scanResult.decimalEngineHoursAlt
-                            : scanResult.engineHours
-                          ).toFixed(2)}{' '}
-                          h
-                        </span>
-                      )}
-                      {scanResult.fuelLeft !== null && (
-                        <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-500 border border-amber-500/30 font-mono">
-                          {scanResult.fuelLeft} L
-                          {scanResult.fuelPercent !== null
-                            ? ` (${scanResult.fuelPercent}%)`
-                            : ''}
-                        </span>
-                      )}
-                      {scanResult.exifDate && (
-                        <span className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-400 border border-sky-500/30 font-mono">
-                          {scanResult.exifDate}
-                        </span>
-                      )}
-                    </div>
-
-                    {scanResult.rawEngineToken &&
-                    scanResult.decimalEngineHoursAlt !== null ? (
-                      <button
-                        type="button"
-                        onClick={handleToggleDecimalFormat}
-                        className="text-[11px] font-bold text-amber-500 hover:underline cursor-pointer text-left"
-                      >
-                        Display {scanResult.rawEngineToken} →{' '}
-                        {useDecimalMinutes
-                          ? `Using ${scanResult.decimalEngineHoursAlt.toFixed(2)} decimal (switch to ${scanResult.engineHours?.toFixed(2)})`
-                          : `Using ${scanResult.engineHours?.toFixed(2)} h (switch to ${scanResult.decimalEngineHoursAlt.toFixed(2)} min→dec)`}
-                      </button>
-                    ) : (
-                      <p className="text-[11px] text-[var(--text-muted)] font-medium">
-                        {scanResult.engineHours !== null && scanResult.fuelLeft !== null
-                          ? 'Review auto-filled values below before saving.'
-                          : scanResult.engineHours === null
-                          ? 'Fuel detected; enter Engine Hours below.'
-                          : 'Hours detected; enter Fuel Left below.'}
-                      </p>
-                    )}
-                  </div>
-                ) : null}
-              </div>
-            )}
           </div>
 
           {/* ITEM 1: RIDE DATE */}
